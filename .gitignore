@@ -1,0 +1,24 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & caches
+node_modules/
+npm-debug.log*
+
+# Logs & temporary files
+*.log
+tmp/
+*.tmp
+
+# Keys & certificates
+*.pem
+*.key
+*.crt
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

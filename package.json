@@ -1,0 +1,14 @@
+{
+  "name": "shamela-quiet-reader",
+  "version": "0.1.0",
+  "description": "وكيل ذكاء اصطناعي هادئ ومحرك بحث قرائي داخل المكتبة الشاملة عبر خادم MCP الرسمي",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  }
+}
