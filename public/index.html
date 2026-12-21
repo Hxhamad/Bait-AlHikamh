@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>الخزانة الهادئة — وكيل البحث القرائي في المكتبة الشاملة</title>
+    <title>الخزانة الهادئة — فهرس البحث القرائي في المكتبة الشاملة</title>
     <meta
       name="description"
-      content="مساحة مطالعة هادئة ووكيل مكتبي للقراءة فقط مربوط بخادم المكتبة الشاملة الرسمي (MCP)، يعرض النصوص الأصلية موثّقة بالمجلد والصفحة وفصل المتن عن الحاشية."
+      content="مساحة مطالعة هادئة للقراءة فقط مربوطة بخادم المكتبة الشاملة الرسمي (MCP)، تعرض النصوص الأصلية موثّقة بالمجلد والصفحة وفصل المتن عن الحاشية."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,11 +14,11 @@
       href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=20261221" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
-      <!-- Top Quiet Header -->
+      <!-- Top Editorial Header -->
       <header class="topbar" id="topbar">
         <div class="topbar-group topbar-brand">
           <button
@@ -28,17 +28,16 @@
             aria-label="سجل جلسات المطالعة"
             title="سجل الجلسات"
           >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 6h16M4 12h10M4 18h13" />
+            <svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
+              <path d="M4 7h16M4 12h11M4 17h14" />
             </svg>
           </button>
 
           <a href="/" class="brand-link" id="brandHome" title="جلسة مطالعة جديدة">
             <span class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                <path d="M9 7h7M9 11h5" />
+              <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="square">
+                <path d="M5 4h14v16H5z" />
+                <path d="M9 8h6M9 12h6M9 16h4" />
               </svg>
             </span>
             <span class="brand-text">
@@ -48,8 +47,8 @@
           </a>
         </div>
 
-        <!-- Mode Switch (Two clear options requested by user) -->
-        <div class="mode-switch" role="tablist" aria-label="نمط الوكيل">
+        <!-- Underline Mode Switch (zero colored dots) -->
+        <div class="mode-switch" role="tablist" aria-label="نمط البحث">
           <button
             type="button"
             role="tab"
@@ -57,9 +56,8 @@
             class="mode-btn active"
             aria-selected="true"
             data-mode="extractive"
-            title="يعرض النصوص الأصلية من الشاملة حرفيًا دون توليد نثري — صفر هلوسة وبلا مفتاح API"
+            title="يعرض النصوص الأصلية من الشاملة حرفيًا دون توليد أو تلخيص"
           >
-            <span class="mode-dot" aria-hidden="true"></span>
             محقق صافي
           </button>
           <button
@@ -69,9 +67,8 @@
             class="mode-btn"
             aria-selected="false"
             data-mode="hybrid"
-            title="يجمع بين بحث الشاملة الرسمي وتلخيص هادئ عبر مفتاح LLM API مع تحقق حتمي من كل عزو"
+            title="يجمع بين بحث الشاملة وصياغة موثّقة بالمجلد والصفحة"
           >
-            <span class="mode-dot" id="hybridDot" aria-hidden="true"></span>
             هجين بالذكاء
           </button>
         </div>
@@ -89,8 +86,8 @@
             title="وضع القراءة الهادئة"
             aria-label="تبديل وضع القراءة الهادئة"
           >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
+              <path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6" />
             </svg>
           </button>
           <button
@@ -100,12 +97,12 @@
             title="تبديل النهار / المساء"
             aria-label="تبديل السمة اللونية"
           >
-            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            <svg class="ui-icon icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round">
+              <path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a6.8 6.8 0 0 0 10 10z" />
             </svg>
-            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            <svg class="ui-icon icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
+              <circle cx="12" cy="12" r="3.5" />
+              <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" />
             </svg>
           </button>
           <button
@@ -115,68 +112,75 @@
             title="جلسة جديدة"
             aria-label="بدء جلسة مطالعة جديدة"
           >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="ui-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
         </div>
       </header>
 
-      <!-- Main Quiet Workspace -->
+      <!-- Main Workspace -->
       <main class="workspace" id="workspace">
-        <!-- Session History Slide-Over (Right side in RTL) -->
+        <!-- Session History Slide-Over -->
         <aside class="history-drawer" id="historyDrawer" aria-label="سجل جلسات المطالعة" hidden>
           <div class="drawer-head">
             <h2 class="drawer-title">سجل المطالعات</h2>
             <button type="button" class="icon-btn" id="btnCloseHistory" aria-label="إغلاق السجل">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
                 <path d="M18 6L6 18M6 6l12 12" />
               </svg>
             </button>
           </div>
-          <p class="history-note">تُحفظ الجلسات محليًا في متصفحك فقط؛ لا يكتب الوكيل شيئًا على الخادم.</p>
+          <p class="history-note">تُحفظ الجلسات محليًا في متصفحك فقط؛ لا يكتب الخادم شيئًا عن مطالعاتك.</p>
           <div class="history-list" id="historyList"></div>
           <div class="history-footer">
             <button type="button" class="pill-btn subtle history-clear-btn" id="btnClearHistory">مسح السجل المحلي</button>
           </div>
         </aside>
 
-        <!-- Center Reading / Chat Column -->
-        <section class="chat-stage" id="chatStage" aria-label="مساحة المحادثة والبحث">
+        <!-- Center Reading Column -->
+        <section class="chat-stage" id="chatStage" aria-label="مساحة القراءة والبحث">
           <div class="stream-scroll" id="streamScroll">
-            <!-- Empty / Welcome State -->
+            <!-- Classical Title Page Welcome View -->
             <div class="welcome-view" id="welcomeView">
-              <div class="welcome-ornament" aria-hidden="true"></div>
+              <div class="welcome-ornament" aria-hidden="true">
+                <svg viewBox="0 0 140 12" width="140" height="12" fill="none" stroke="currentColor" stroke-width="0.9">
+                  <line x1="0" y1="6" x2="58" y2="6" />
+                  <polygon points="70,1.5 74.5,6 70,10.5 65.5,6" />
+                  <line x1="82" y1="6" x2="140" y2="6" />
+                </svg>
+              </div>
               <h1 class="welcome-title">مجلسُ القراءةِ الهادئة</h1>
               <p class="welcome-subtitle">
-                اسأل عمّا تبحث عنه في كتب التراث والعلوم العربية، وسأفتّش لك في
-                <strong>المكتبة الشاملة</strong> وأعود إليك بالنص الأصلي مفصولًا عن الحاشية وموثّقًا بالمجلد والصفحة.
+                ابحث في كتب التراث والعلوم العربية داخل <strong>المكتبة الشاملة</strong>،
+                واطّلع على النص الأصلي مفصولًا عن الحاشية وموثّقًا بالمجلد والصفحة.
               </p>
 
               <div class="welcome-meta" id="welcomeMeta">
                 <span>للقراءة فقط</span>
                 <span class="sep" aria-hidden="true">·</span>
-                <span>مربوط بـ <code>mcp.shamela.ws</code></span>
+                <span><code>mcp.shamela.ws</code></span>
                 <span class="sep" aria-hidden="true">·</span>
-                <span id="welcomeLlmState">يعمل فورًا بلا مفتاح API</span>
+                <span id="welcomeLlmState">وضع المحقق الصافي يعمل فورًا</span>
               </div>
 
-              <div class="suggestions-list" aria-label="اقتراحات للبحث">
+              <!-- Table-of-contents style quick index -->
+              <div class="suggestions-list" aria-label="نماذج للبحث">
                 <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات">
-                  <span class="suggestion-label">قاعدة فقهية</span>
                   <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
+                  <span class="suggestion-label">القواعد الفقهية</span>
                 </button>
                 <button type="button" class="suggestion-row" data-prompt="وقوع اللام في جواب الشرط">
-                  <span class="suggestion-label">النحو والصرف</span>
                   <span class="suggestion-text">وقوع اللام في جواب الشرط</span>
+                  <span class="suggestion-label">النحو والصرف</span>
                 </button>
                 <button type="button" class="suggestion-row" data-prompt="المشقة تجلب التيسير">
-                  <span class="suggestion-label">أصول وقواعد</span>
                   <span class="suggestion-text">المشقة تجلب التيسير وتطبيقاتها</span>
+                  <span class="suggestion-label">الأصول والقواعد</span>
                 </button>
                 <button type="button" class="suggestion-row" data-prompt="حديث إنما الأعمال بالنيات">
-                  <span class="suggestion-label">السنة والتخريج</span>
                   <span class="suggestion-text">تخريج حديث «إنما الأعمال بالنيات»</span>
+                  <span class="suggestion-label">السنة والتخريج</span>
                 </button>
               </div>
             </div>
@@ -185,10 +189,9 @@
             <div class="messages-stream" id="messagesStream" hidden></div>
           </div>
 
-          <!-- Quiet Docked Composer -->
+          <!-- Docked Editorial Composer -->
           <div class="composer-dock" id="composerDock">
             <div class="composer-wrap">
-              <!-- Active scope filters strip -->
               <div class="active-filters" id="activeFilters" hidden></div>
 
               <form class="composer-box" id="composerForm">
@@ -209,8 +212,8 @@
                       aria-expanded="false"
                       aria-controls="scopePanel"
                     >
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M4 6h16M7 12h10M10 18h4" />
+                      <svg class="ui-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
+                        <path d="M4 7h16M7 12h10M10 17h4" />
                       </svg>
                       <span id="scopeBtnLabel">نطاق البحث</span>
                     </button>
@@ -233,8 +236,9 @@
                     aria-label="بحث وإرسال"
                     title="بحث (Enter)"
                   >
-                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M12 19V5M5 12l7-7 7 7" />
+                    <span>بحث</span>
+                    <svg class="ui-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">
+                      <path d="M19 12H5M11 6l-6 6 6 6" />
                     </svg>
                   </button>
                 </div>
@@ -253,7 +257,7 @@
                   <div class="scope-field">
                     <label for="difficultySelect">عمق البحث</label>
                     <select id="difficultySelect">
-                      <option value="auto">تلقائي (قرار الوكيل)</option>
+                      <option value="auto">تلقائي</option>
                       <option value="easy">سهل — عبارة مباشرة</option>
                       <option value="medium">متوسط — زوايا وأقوال متعددة</option>
                       <option value="hard">عميق — قيود أو وصف غامض</option>
@@ -283,7 +287,7 @@
           </div>
         </section>
 
-        <!-- Slide-Over Quiet Reading Drawer (Left side in RTL) -->
+        <!-- Slide-Over Reading Drawer -->
         <aside class="reader-drawer" id="readerDrawer" aria-label="مقعد القراءة الجانبي" hidden>
           <div class="reader-head">
             <div class="reader-title-wrap">
@@ -292,7 +296,7 @@
               <p class="reader-citation-line" id="readerCitationLine"></p>
             </div>
             <button type="button" class="icon-btn" id="btnCloseReader" aria-label="إغلاق مقعد القراءة">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
                 <path d="M18 6L6 18M6 6l12 12" />
               </svg>
             </button>
@@ -315,7 +319,7 @@
 
           <div class="reader-body" id="readerBody">
             <div class="reader-loading" id="readerLoading" hidden>
-              <span class="quiet-pulse" aria-hidden="true"></span>
+              <span class="quiet-rule" aria-hidden="true"></span>
               <span>يفتح الصفحة من المكتبة الشاملة…</span>
             </div>
             <article class="reader-prose" id="readerProse"></article>
@@ -328,18 +332,21 @@
               <button type="button" class="pill-btn" id="btnCopyCiteMd">Markdown</button>
             </div>
             <a class="reader-external-link" id="readerExternalLink" href="#" target="_blank" rel="noopener noreferrer">
-              فتح في shamela.ws ↗
+              <span>فتح في shamela.ws</span>
+              <svg class="ui-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
+                <path d="M14 5h5v5M19 5l-9 9M17 14v5H5V7h5" />
+              </svg>
             </a>
           </div>
         </aside>
       </main>
 
-      <!-- Gentle LLM Notice Modal / Banner -->
+      <!-- LLM Notice Modal -->
       <div class="modal-backdrop" id="llmModal" hidden>
         <div class="modal-card" role="dialog" aria-labelledby="llmModalTitle" aria-modal="true">
-          <h2 class="modal-title" id="llmModalTitle">تفعيل الوضع الهجين بالذكاء الاصطناعي</h2>
+          <h2 class="modal-title" id="llmModalTitle">تفعيل الوضع الهجين</h2>
           <p class="modal-text">
-            لم يُضبط مفتاح <code>DEEPSEEK_API_KEY</code> على الخادم بعد. يمكنك إدخاله بأمان عبر بطاقة الاعتماد الآمنة أو ملف <code>.env</code> على الخادم:
+            لم يُضبط مفتاح <code>DEEPSEEK_API_KEY</code> على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم:
           </p>
           <ul class="modal-list">
             <li><code>LLM_PROVIDER=deepseek</code> (الافتراضي: <code>https://api.deepseek.com</code>)</li>
@@ -347,10 +354,10 @@
             <li><code>LLM_MODEL=deepseek-flash</code> أو <code>deepseek-v4-pro</code></li>
           </ul>
           <p class="modal-text muted">
-            وحتى يتم ربط المفتاح، يعمل <strong>«وضع المحقق الصافي»</strong> فورًا وبالمجان عبر الخادم الرسمي للمكتبة الشاملة دون أي توليد نثري أو هلوسة.
+            وحتى يتم ربط المفتاح، يعمل <strong>«محقق صافي»</strong> مباشرةً وبالمجان عبر الخادم الرسمي للمكتبة الشاملة دون توليد.
           </p>
           <div class="modal-actions">
-            <button type="button" class="pill-btn" id="btnModalSwitchExtractive">متابعة في وضع المحقق الصافي</button>
+            <button type="button" class="pill-btn" id="btnModalSwitchExtractive">متابعة في وضع محقق صافي</button>
             <button type="button" class="pill-btn primary" id="btnModalClose">حسنًا</button>
           </div>
         </div>
@@ -360,6 +367,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="/app.js?v=20261221"></script>
   </body>
 </html>

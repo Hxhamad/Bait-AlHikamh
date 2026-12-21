@@ -12,6 +12,7 @@ const state = {
   readSize: 19,
   field: 'body', // 'body' | 'footnotes'
   categories: [],
+  healthLoaded: false,
   llmConfigured: false,
   llmProvider: 'openai',
   llmModel: '',
@@ -38,7 +39,6 @@ const $ = (id) => document.getElementById(id);
 const els = {
   appShell: $('appShell'),
   connectionHint: $('connectionHint'),
-  hybridDot: $('hybridDot'),
   welcomeLlmState: $('welcomeLlmState'),
   modeExtractive: $('modeExtractive'),
   modeHybrid: $('modeHybrid'),
@@ -168,8 +168,8 @@ function renderSafeMarkdown(md, onVerifiedUrls) {
     let s = line;
     // Bold **text**
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    // Citation links [label](https://shamela.ws/book/...)
-    s = s.replace(/\[([^\]]+)\]\((https:\/\/shamela\.ws\/book\/(\d+)\/(\d+))\)/g, (_, label, url, bookId, pageId) => {
+    // Citation links [[label](url)] or [label](https://shamela.ws/book/...)
+    s = s.replace(/\[?\[([^\]]+)\]\((https:\/\/shamela\.ws\/book\/(\d+)\/(\d+))\)\]?/g, (_, label, url, bookId, pageId) => {
       const trusted = !onVerifiedUrls || onVerifiedUrls.has(url);
       const cls = trusted ? 'cite-link' : 'cite-link unverified';
       const titleAttr = trusted ? 'فتح في مقعد القراءة' : 'تحذير: رابط غير مطابق لسجل البحث';
@@ -190,9 +190,9 @@ function renderSafeMarkdown(md, onVerifiedUrls) {
     } else if (/^[-*•]\s+/.test(line) || /^[٠-٩\d]+[).]\s+/.test(line)) {
       if (!inList) { html.push('<ul>'); inList = true; }
       html.push(`<li>${inline(line.replace(/^([-*•]|[٠-٩\d]+[).])\s+/, ''))}</li>`);
-    } else if (line.startsWith('### ') || line.startsWith('## ')) {
+    } else if (/^#{1,3}\s+/.test(line)) {
       if (inList) { html.push('</ul>'); inList = false; }
-      html.push(`<p><strong>${inline(line.replace(/^#{2,3}\s+/, ''))}</strong></p>`);
+      html.push(`<p><strong>${inline(line.replace(/^#{1,3}\s+/, ''))}</strong></p>`);
     } else {
       if (inList) { html.push('</ul>'); inList = false; }
       html.push(`<p>${inline(line)}</p>`);
@@ -371,7 +371,7 @@ function setMode(mode) {
   els.modeHybrid.classList.toggle('active', state.mode === 'hybrid');
   els.modeHybrid.setAttribute('aria-selected', String(state.mode === 'hybrid'));
 
-  if (state.mode === 'hybrid' && !state.llmConfigured) {
+  if (state.mode === 'hybrid' && state.healthLoaded && !state.llmConfigured) {
     els.llmModal.hidden = false;
   }
 }
@@ -379,6 +379,9 @@ function setMode(mode) {
 // ============================================================
 // Rendering Turns (Antigravity Quiet Tool Trail + Verbatim Cards)
 // ============================================================
+const ICON_CHECK = '<svg class="ui-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+const ICON_CHEVRON = '<svg class="ui-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+
 function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification = null, plan = null) {
   const wrapper = document.createElement('div');
   wrapper.className = 'tool-disclosure';
@@ -395,8 +398,8 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   const badgeHtml = verification && !verification.allVerified
     ? `<span class="tool-status-badge warn">رابط غير مطابَق (${toArabicDigits(verification.unverifiedCount)})</span>`
     : okAll
-      ? '<span class="tool-status-badge">تحقق العزو ✓</span>'
-      : '<span class="tool-status-badge warn">تحذير أداة</span>';
+      ? `<span class="tool-status-badge"><span>تحقق العزو</span>${ICON_CHECK}</span>`
+      : '<span class="tool-status-badge warn">تنبيه أداة</span>';
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -404,9 +407,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   btn.setAttribute('aria-expanded', 'false');
   btn.innerHTML = `
     <span class="tool-summary-main">
-      <span class="tool-chevron" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
-      </span>
+      <span class="tool-chevron" aria-hidden="true">${ICON_CHEVRON}</span>
       <span>${escapeHtml(parts.join(' · '))}</span>
     </span>
     ${badgeHtml}
@@ -560,7 +561,17 @@ function renderTurnElement(turn, sessionRef) {
     aDiv.appendChild(createToolDisclosure(turn.toolTrail, turn.totalLatencyMs, turn.verification, turn.plan));
   }
 
-  // 2. Hybrid LLM answer prose (when in hybrid mode)
+  // 2. Greeting / conversational reply (no empty-search card)
+  if (turn.mode === 'greeting' && turn.reply) {
+    const prose = document.createElement('div');
+    prose.className = 'agent-prose';
+    prose.innerHTML = `<p>${escapeHtml(turn.reply)}</p>`;
+    aDiv.appendChild(prose);
+    frag.appendChild(aDiv);
+    return frag;
+  }
+
+  // 3. Hybrid LLM answer prose (when in hybrid mode)
   if (turn.mode === 'hybrid' && turn.answer) {
     const verifiedSet = new Set();
     for (const s of turn.evidenceSources || []) if (s.citation?.url) verifiedSet.add(s.citation.url);
@@ -585,9 +596,9 @@ function renderTurnElement(turn, sessionRef) {
     if (turn.verification && turn.verification.total > 0) {
       const vn = document.createElement('div');
       vn.className = `verify-note${turn.verification.allVerified ? '' : ' warn'}`;
-      vn.textContent = turn.verification.allVerified
-        ? `تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لسجل الشاملة ✓`
-        : `تنبيه: ${toArabicDigits(turn.verification.unverifiedCount)} إحالة لم تتطابق حرفيًا مع نتائج الأدوات`;
+      vn.innerHTML = turn.verification.allVerified
+        ? `${ICON_CHECK}<span>تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لسجل الشاملة</span>`
+        : `<span>تنبيه: ${toArabicDigits(turn.verification.unverifiedCount)} إحالة لم تتطابق حرفيًا مع نتائج الأدوات</span>`;
       aDiv.appendChild(vn);
     }
   } else {
@@ -633,7 +644,7 @@ function renderTurnElement(turn, sessionRef) {
     const summary = document.createElement('summary');
     summary.className = 'group-heading group-summary';
     summary.innerHTML = `
-      <span>▾ ${escapeHtml(layer.label)} (معاينات إضافية)</span>
+      <span class="summary-title-wrap"><span class="summary-chevron" aria-hidden="true">${ICON_CHEVRON}</span><span>${escapeHtml(layer.label)} (معاينات إضافية)</span></span>
       <span class="group-count">${toArabicDigits(remaining.length)} كتاب</span>
     `;
     const list = document.createElement('div');
@@ -741,10 +752,33 @@ function switchReaderTab(tab) {
   els.readerFootnotes.hidden = tab !== 'footnotes';
 }
 
+function friendlyErrorMessage(rawMsg) {
+  const msg = String(rawMsg || '').trim();
+  if (!msg) return 'حدث خطأ غير متوقع؛ أعد المحاولة بعد لحظات.';
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+    return 'تعذّر الوصول إلى الخادم مؤقتًا. تأكّد من استمرار تشغيل الخادم والاتصال بالإنترنت ثم أعد المحاولة.';
+  }
+  if (msg.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(msg);
+      if (String(parsed.error || '').toLowerCase() === 'busy' || /workers are busy/i.test(String(parsed.message || ''))) {
+        const secs = Math.min(Math.max(Number(parsed.details?.retry_after_seconds || 4) || 4, 1), 10);
+        return `خادم البحث في المكتبة الشاملة مزدحم حاليًا (ضغط مؤقت). انتظر قرابة ${secs} ثوانٍ ثم أعد المحاولة.`;
+      }
+      if (parsed.message) return 'تعذّر إتمام الطلب في خادم المكتبة الشاملة حاليًا؛ أعد المحاولة بعد قليل.';
+    } catch {}
+  }
+  return msg;
+}
+
 async function readApiJson(res) {
   const raw = await res.text();
   try {
-    return raw ? JSON.parse(raw) : {};
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (parsed && typeof parsed.error === 'string') {
+      parsed.error = friendlyErrorMessage(parsed.error);
+    }
+    return parsed;
   } catch {
     return { error: `استجابة غير متوقعة من الخادم (HTTP ${res.status}): ${raw.slice(0, 120)}` };
   }
@@ -791,7 +825,7 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
     if (state.reader.footnotes) {
       els.readerFootnotes.classList.remove('footnotes-empty');
       els.readerFootnotes.textContent = state.reader.footnotes;
-      els.readerFootnotesTab.textContent = 'حاشية المحقق ●';
+      els.readerFootnotesTab.textContent = 'حاشية المحقق (متاحة)';
     } else {
       els.readerFootnotes.classList.add('footnotes-empty');
       els.readerFootnotes.textContent = 'لا توجد حاشية مسجّلة لهذه الصفحة في هذه الطبعة.';
@@ -814,7 +848,7 @@ async function handleSubmit(questionText) {
   const question = questionText.trim();
   if (!question || state.busy) return;
 
-  if (state.mode === 'hybrid' && !state.llmConfigured) {
+  if (state.mode === 'hybrid' && state.healthLoaded && !state.llmConfigured) {
     els.llmModal.hidden = false;
     return;
   }
@@ -839,8 +873,8 @@ async function handleSubmit(questionText) {
   pending.className = 'turn-agent';
   pending.innerHTML = `
     <div class="quiet-loading">
-      <span class="quiet-pulse" aria-hidden="true"></span>
-      <span id="liveStatusText">${state.mode === 'hybrid' ? 'يحلل السؤال ويُعدّ خطة البحث…' : 'يفتّش في المكتبة الشاملة…'}</span>
+      <span class="quiet-rule" aria-hidden="true"></span>
+      <span class="live-status-text">${state.mode === 'hybrid' ? 'يحلل السؤال ويُعدّ خطة البحث…' : 'يفتّش في المكتبة الشاملة…'}</span>
     </div>
   `;
   els.messagesStream.appendChild(pending);
@@ -868,42 +902,71 @@ async function handleSubmit(questionText) {
       if (!res.ok) {
         const errData = await readApiJson(res);
         if (errData.error === 'LLM_NOT_CONFIGURED') {
+          state.llmConfigured = false;
+          state.healthLoaded = true;
           els.llmModal.hidden = false;
         }
         throw new Error(errData.message || errData.error || 'تعذّر تشغيل الوضع الهجين');
       }
 
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
+      const statusEl = pending.querySelector('.live-status-text');
+      const toolLabelAr = {
+        shamela_find: 'يبحث في المكتبة الشاملة…',
+        shamela_find_scoped: 'يبحث داخل كتب محددة…',
+        shamela_open: 'يفتح صفحة المصدر…',
+        shamela_open_many: 'يفتح صفحات مختارة للمراجعة…',
+      };
       let finalTurn = null;
-      const statusEl = pending.querySelector('#liveStatusText');
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const evt = JSON.parse(line);
-          if (evt.type === 'status' && statusEl) statusEl.textContent = evt.message;
-          if (evt.type === 'tool_start' && statusEl) statusEl.textContent = `ينفّذ الأداة ${evt.name}…`;
-          if (evt.type === 'done') finalTurn = { ...evt.result, question, options };
-          if (evt.type === 'error') throw new Error(evt.message);
+      const processLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let evt;
+        try {
+          evt = JSON.parse(trimmed);
+        } catch {
+          return;
         }
+        if (evt.type === 'ping') return;
+        if (evt.type === 'status' && statusEl) statusEl.textContent = evt.message;
+        if (evt.type === 'tool_start' && statusEl) statusEl.textContent = toolLabelAr[evt.name] || 'يستدعي أداة الشاملة…';
+        if (evt.type === 'done' && evt.result) finalTurn = { ...evt.result, question, options };
+        if (evt.type === 'error') throw new Error(evt.message || 'تعذّر إكمال التحليل الهجين.');
+      };
+
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for (const line of lines) processLine(line);
+        }
+        buf += dec.decode();
+        if (buf.trim()) {
+          for (const line of buf.split('\n')) processLine(line);
+        }
+      } else {
+        const rawAll = await res.text();
+        for (const line of rawAll.split('\n')) processLine(line);
       }
-      if (!finalTurn) throw new Error('لم يكتمل الرد من النموذج');
+
+      if (!finalTurn) {
+        throw new Error('لم يكتمل الرد من النموذج؛ أعد المحاولة بعد لحظات.');
+      }
       sess.turns.push(finalTurn);
       saveSessions();
       pending.replaceWith(renderTurnElement(finalTurn, sess).lastChild);
     }
   } catch (err) {
-    const errTurn = { question, error: err.message };
+    const cleanMsg = friendlyErrorMessage(err.message);
+    const errTurn = { question, error: cleanMsg };
     sess.turns.push(errTurn);
     saveSessions();
-    pending.innerHTML = `<div class="error-note">${escapeHtml(err.message)}</div>`;
+    pending.innerHTML = `<div class="error-note">${escapeHtml(cleanMsg)}</div>`;
   } finally {
     state.busy = false;
     els.btnSend.disabled = false;
@@ -935,10 +998,9 @@ async function initHealthAndCategories() {
       els.connectionHint.textContent = 'تعذّر الوصول المؤقت إلى خادم الشاملة';
     }
 
-    els.hybridDot.classList.toggle('ready', state.llmConfigured);
     els.welcomeLlmState.textContent = state.llmConfigured
       ? `الوضع الهجين جاهز (${state.llmProvider})`
-      : 'وضع المحقق الصافي يعمل فورًا بلا مفتاح API';
+      : 'وضع المحقق الصافي يعمل فورًا';
 
     state.categories = catData?.categories || [];
     for (const c of state.categories) {
@@ -949,6 +1011,8 @@ async function initHealthAndCategories() {
     }
   } catch {
     els.connectionHint.textContent = 'الوسيط المحلي غير متصل';
+  } finally {
+    state.healthLoaded = true;
   }
 }
 

@@ -205,7 +205,55 @@ async function callShamelaMcpRaw(payload, { retryOnce = true, timeoutMs = 25_000
   }
 }
 
-async function callShamelaTool(toolName, args) {
+function parseMcpToolError(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) {
+    return { code: 'unknown', status: 502, retryAfterSec: 0, message: 'تعذّر تنفيذ الاستعلام في المكتبة الشاملة حاليًا؛ أعد المحاولة بعد لحظات.' };
+  }
+  if (text.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(text);
+      const errCode = String(parsed.error || '').toLowerCase();
+      const retryAfter = Math.min(Math.max(Number(parsed.details?.retry_after_seconds || 4) || 4, 1), 6);
+      if (errCode === 'busy' || /workers are busy/i.test(String(parsed.message || ''))) {
+        return {
+          code: 'busy',
+          status: 503,
+          retryAfterSec: retryAfter,
+          message: `خادم البحث في المكتبة الشاملة مزدحم حاليًا (ضغط مؤقت). انتظر قرابة ${retryAfter} ثوانٍ ثم أعد المحاولة.`,
+        };
+      }
+      if (errCode.includes('rate') || errCode.includes('limit') || /too many/i.test(String(parsed.message || ''))) {
+        return {
+          code: 'rate_limited',
+          status: 429,
+          retryAfterSec: retryAfter,
+          message: 'بلغنا حدّ الطلبات المؤقت على خادم المكتبة الشاملة؛ انتظر قليلًا ثم أعد المحاولة.',
+        };
+      }
+      if (errCode.includes('timeout') || /timed?\s*out/i.test(String(parsed.message || ''))) {
+        return {
+          code: 'timeout',
+          status: 504,
+          retryAfterSec: 0,
+          message: 'استغرق البحث في المكتبة الشاملة وقتًا أطول من المعتاد؛ جرّب اختصار العبارة أو إعادة المحاولة.',
+        };
+      }
+    } catch {
+      // Fall through to generic message below
+    }
+  }
+  return {
+    code: 'mcp_error',
+    status: 422,
+    retryAfterSec: 0,
+    message: text.startsWith('{')
+      ? 'تعذّر إتمام الطلب في خادم المكتبة الشاملة حاليًا؛ أعد المحاولة بعد قليل.'
+      : sanitizeErrorText(text),
+  };
+}
+
+async function callShamelaTool(toolName, args, { retryCount = 0 } = {}) {
   if (!ALLOWED_MCP_TOOLS.has(toolName)) {
     throw Object.assign(new Error(`الأداة غير مسموحة في وضع القراءة فقط: ${toolName}`), { status: 403 });
   }
@@ -216,21 +264,33 @@ async function callShamelaTool(toolName, args) {
   }
 
   const started = Date.now();
-  const response = await callShamelaMcpRaw({
-    jsonrpc: '2.0',
-    id: ++rpcIdCounter,
-    method: 'tools/call',
-    params: {
-      name: toolName,
-      arguments: args,
-    },
-  });
+  let response;
+  try {
+    response = await callShamelaMcpRaw({
+      jsonrpc: '2.0',
+      id: ++rpcIdCounter,
+      method: 'tools/call',
+      params: {
+        name: toolName,
+        arguments: args,
+      },
+    });
+  } catch (err) {
+    if (err.name === 'AbortError' || err.name === 'TimeoutError') {
+      throw Object.assign(new Error('انتهت مهلة انتظار خادم المكتبة الشاملة؛ أعد المحاولة بعد لحظات.'), { status: 504 });
+    }
+    if (!err.status) {
+      throw Object.assign(new Error('تعذّر الاتصال بخادم المكتبة الشاملة مؤقتًا؛ تحقّق من الاتصال ثم أعد المحاولة.'), { status: 502 });
+    }
+    throw err;
+  }
   const latencyMs = Date.now() - started;
 
   if (response.error) {
-    throw Object.assign(new Error(response.error.message || 'خطأ من أداة الشاملة'), {
-      status: 502,
-      code: response.error.code,
+    const parsed = parseMcpToolError(response.error.message || 'خطأ من أداة الشاملة');
+    throw Object.assign(new Error(parsed.message), {
+      status: parsed.status || 502,
+      code: response.error.code || parsed.code,
     });
   }
 
@@ -238,8 +298,14 @@ async function callShamelaTool(toolName, args) {
   const fallbackText = response.result?.content?.[0]?.text ?? null;
   const isError = Boolean(response.result?.isError);
   if (isError) {
-    throw Object.assign(new Error(fallbackText || 'تعذّر تنفيذ الاستعلام في الشاملة'), {
-      status: 422,
+    const parsed = parseMcpToolError(fallbackText);
+    if (parsed.code === 'busy' && retryCount < 1) {
+      await new Promise((r) => setTimeout(r, Math.min(parsed.retryAfterSec, 5) * 1000));
+      return callShamelaTool(toolName, args, { retryCount: retryCount + 1 });
+    }
+    throw Object.assign(new Error(parsed.message), {
+      status: parsed.status,
+      code: parsed.code,
     });
   }
 
@@ -276,6 +342,31 @@ function normalizeArabicLoose(str) {
     .replace(/ة/g, 'ه')
     .replace(/ى/g, 'ي')
     .toLowerCase();
+}
+
+// Fast deterministic reply for greetings / courtesy messages (avoids hitting Shamela MCP unnecessarily)
+function getSmallTalkReply(rawQuestion) {
+  const norm = normalizeArabicLoose(rawQuestion);
+  if (!norm) return null;
+  const wordCount = norm.split(/\s+/).filter(Boolean).length;
+  if (wordCount > 6) return null;
+
+  if (/^(السلام عليكم|سلام عليكم|سلام|وعليكم السلام)(\s+ورحمه الله(\s+وبركاته)?)?$/.test(norm)) {
+    return 'وعليكم السلام ورحمة الله وبركاته. أهلًا بك في «الخزانة الهادئة». اكتب مسألتك أو عبارةً من الكتاب أو حديثًا تودّ تخريجه، وسأعود إليك بالنص الأصلي موثّقًا بالمجلد والصفحة.';
+  }
+  if (/^(هلا|هلا والله|يا هلا|اهلا|اهلين|مرحبا|مراحب|حياك|حي الله|صباح الخير|مساء الخير|الو|hi|hello|hey|salam)$/.test(norm)) {
+    return 'أهلًا وسهلًا بك في مجلس القراءة الهادئة. اكتب موضوعًا أو قاعدةً فقهيةً أو مسألةً لغويةً أو نصًا تبحث عنه في المكتبة الشاملة، وسأفتّش لك عنه مباشرةً.';
+  }
+  if (/^(كيف حالك|كيفك|شلونك|اخبارك|وش اخبارك|عامل ايه|شخبارك)$/.test(norm)) {
+    return 'الحمد لله، جاهزٌ لخدمتك في التفتيش والتوثيق داخل المكتبة الشاملة. ما المسألة التي ترغب في البحث عنها اليوم؟';
+  }
+  if (/^(شكرا|شكرا لك|يعطيك العافيه|جزاك الله خيرا|بارك الله فيك|مشكور|تسلم|thanks|thank you)$/.test(norm)) {
+    return 'وإياك، بارك الله فيك. متى ما احتجت إلى مسألة أو تخريج أو تحقيق نقلٍ من الشاملة فأنا حاضر.';
+  }
+  if (/^(من انت|وش تسوي|ايش تسوي|ماذا تفعل|مساعده|help)$/.test(norm)) {
+    return 'أنا موظف مكتبة وباحث مرجعي للقراءة فقط داخل المكتبة الشاملة (mcp.shamela.ws). أعمل بوضعين: «محقق صافي» لعرض النصوص الحرفية بلا توليد، و«هجين بالذكاء» لصياغة هادئة موثّقة بالمجلد والصفحة. اكتب مسألتك لأبدأ البحث.';
+  }
+  return null;
 }
 
 function classifyAndPlanQuery(rawQuestion, options = {}) {
@@ -589,15 +680,23 @@ async function callOpenAiCompatible({ provider, baseUrl, apiKey, model, messages
   if (provider !== 'deepseek') {
     payload.temperature = 0.2;
   }
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(60_000),
-  });
+  let res;
+  try {
+    res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(75_000),
+    });
+  } catch (err) {
+    if (err.name === 'AbortError' || err.name === 'TimeoutError') {
+      throw new Error('انتهت مهلة انتظار نموذج الذكاء الاصطناعي؛ أعد المحاولة بعد لحظات أو اختصر السؤال.');
+    }
+    throw new Error('تعذّر الاتصال بمزوّد الذكاء الاصطناعي مؤقتًا؛ تحقّق من الاتصال وأعد المحاولة.');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(sanitizeErrorText(data.error?.message || `خطأ من مزوّد LLM (${res.status})`, apiKey));
@@ -629,37 +728,37 @@ function compactToolResultForLlm(toolName, struct) {
   if (toolName === 'shamela_open') {
     body = trimSource(struct, 6000);
   } else if (toolName === 'shamela_open_many') {
-    const list = (struct.sources || struct.pages || []).slice(0, 8).map((s) => trimSource(s, 2200));
+    const list = (struct.sources || struct.pages || []).slice(0, 6).map((s) => trimSource(s, 1800));
     body = { sources: list };
   } else if (toolName === 'shamela_find') {
-    const sources = (struct.evidence?.sources || []).slice(0, 10).map((s) => trimSource(s, 1400));
+    const sources = (struct.evidence?.sources || []).slice(0, 8).map((s) => trimSource(s, 1200));
     const layers = (struct.layers || []).map((l) => ({
       key: l.key,
-      results: (l.results || []).slice(0, 12).map((r) => ({
+      results: (l.results || []).slice(0, 10).map((r) => ({
         book_id: r.book_id,
         page_id: r.page_id,
         title: r.title,
         author: r.author,
         opened: Boolean(r.opened),
         ...(r.citation?.markdown ? { citation: r.citation.markdown } : {}),
-        ...(r.preview ? { preview: r.preview.slice(0, 260) } : {}),
+        ...(r.preview ? { preview: r.preview.slice(0, 220) } : {}),
       })),
     }));
     body = { sources, layers, has_more: Boolean(struct.next_cursor) };
   } else if (toolName === 'shamela_find_scoped') {
-    const sources = (struct.evidence?.sources || []).slice(0, 8).map((s) => trimSource(s, 1400));
-    const results = (struct.results || []).slice(0, 12).map((r) => ({
+    const sources = (struct.evidence?.sources || []).slice(0, 6).map((s) => trimSource(s, 1200));
+    const results = (struct.results || []).slice(0, 10).map((r) => ({
       book_id: r.book_id,
       page_id: r.page_id,
       title: r.title,
       author: r.author,
       opened: Boolean(r.opened),
       ...(r.citation?.markdown ? { citation: r.citation.markdown } : {}),
-      ...(r.preview ? { preview: r.preview.slice(0, 260) } : {}),
+      ...(r.preview ? { preview: r.preview.slice(0, 220) } : {}),
     }));
     body = { sources, results, has_more: Boolean(struct.next_cursor) };
   } else {
-    body = { raw: JSON.stringify(struct).slice(0, 18_000) };
+    body = { raw: JSON.stringify(struct).slice(0, 16_000) };
   }
   return `<shamela_source_data>${JSON.stringify(body)}</shamela_source_data>`;
 }
@@ -760,9 +859,14 @@ async function runHybridAgent({ question, options, onEvent }) {
 
       if (!reply.toolCalls.length || isFinalSynthesis) {
         // Strip any accidental raw DSML tool-call markup if a model ever emits it
-        const cleanAnswer = String(reply.content || '')
+        let cleanAnswer = String(reply.content || '')
           .replace(/<[|｜]+DSML[|｜]+[\s\S]*?<\/[|｜]+DSML[|｜]+[^>]*>/g, '')
           .trim();
+        if (!cleanAnswer) {
+          cleanAnswer = collectedEvidence.length
+            ? 'أُرفقت أدناه النصوص المفتوحة من المكتبة الشاملة؛ تعذّر إكمال الصياغة التلخيصية في هذه المحاولة، فجرّب إعادة الإرسال.'
+            : 'لم أتمكن من استخراج إجابة موثّقة في هذه المحاولة؛ جرّب صياغة أقصر أو استعمل «وضع المحقق الصافي».';
+        }
         const verification = verifyCitationsInText(cleanAnswer, verifiedUrls);
         return {
           mode: 'hybrid',
@@ -1164,6 +1268,23 @@ const server = http.createServer(async (req, res) => {
         book_query: typeof options.book_query === 'string' ? options.book_query.slice(0, 200) : '',
       } : {};
 
+      if (!cursor) {
+        const greetingReply = getSmallTalkReply(question);
+        if (greetingReply) {
+          return sendJson(res, 200, {
+            mode: 'greeting',
+            question: question.trim(),
+            reply: greetingReply,
+            totalLatencyMs: 0,
+            toolTrail: [],
+            evidenceSources: [],
+            layers: [],
+            totalHits: 0,
+            verification: { allVerified: true, verifiedCount: 0, unverifiedCount: 0 },
+          });
+        }
+      }
+
       const t0 = Date.now();
       const plan = classifyAndPlanQuery(question, safeOptions);
       const findArgs = {
@@ -1232,6 +1353,31 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: `السؤال أطول من الحد المسموح (${MAX_QUESTION_CHARS} حرف).` });
       }
 
+      const greetingReply = getSmallTalkReply(question);
+      if (greetingReply) {
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Accel-Buffering': 'no',
+        });
+        res.end(`${JSON.stringify({
+          type: 'done',
+          result: {
+            mode: 'greeting',
+            question: question.trim(),
+            reply: greetingReply,
+            totalLatencyMs: 0,
+            toolTrail: [],
+            evidenceSources: [],
+            layers: [],
+            totalHits: 0,
+            verification: { allVerified: true, verifiedCount: 0, unverifiedCount: 0 },
+          },
+        })}\n`);
+        return;
+      }
+
       const llm = getLlmConfig();
       if (!llm.configured) {
         return sendJson(res, 400, {
@@ -1257,10 +1403,21 @@ const server = http.createServer(async (req, res) => {
         ...SECURITY_HEADERS,
         'Content-Type': 'application/x-ndjson; charset=utf-8',
         'Cache-Control': 'no-store',
+        'X-Accel-Buffering': 'no',
       });
+      res.flushHeaders?.();
+
+      let closed = false;
       const writeEvent = (evt) => {
-        if (!res.writableEnded) res.write(`${JSON.stringify(evt)}\n`);
+        if (!closed && !res.writableEnded && !res.destroyed) {
+          res.write(`${JSON.stringify(evt)}\n`);
+        }
       };
+      res.on('close', () => { closed = true; });
+
+      // Periodic heartbeat keeps reverse proxies and preview tunnels open during LLM thinking
+      const heartbeat = setInterval(() => writeEvent({ type: 'ping' }), 3_500);
+      writeEvent({ type: 'status', message: 'يحلل السؤال ويُعدّ خطة البحث…' });
 
       const t0 = Date.now();
       try {
@@ -1271,9 +1428,12 @@ const server = http.createServer(async (req, res) => {
         });
         writeEvent({ type: 'done', result: { ...result, totalLatencyMs: Date.now() - t0 } });
       } catch (err) {
-        writeEvent({ type: 'error', message: sanitizeErrorText(err.message, llm.apiKey) });
+        const safeMsg = sanitizeErrorText(err.message, llm.apiKey);
+        console.error('[hybrid]', safeMsg);
+        writeEvent({ type: 'error', message: safeMsg });
       } finally {
-        res.end();
+        clearInterval(heartbeat);
+        if (!res.writableEnded && !res.destroyed) res.end();
       }
       return;
     }
