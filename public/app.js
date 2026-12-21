@@ -596,7 +596,7 @@ function renderTurnElement(turn) {
     `;
     openedSources.forEach((ev, i) => grp.appendChild(createEvidenceCard(ev, i, keywords)));
     aDiv.appendChild(grp);
-  } else if (turn.mode === 'extractive' && !(turn.layers?.length)) {
+  } else if (turn.mode !== 'greeting' && !(turn.layers?.length) && !turn.answer) {
     const empty = document.createElement('div');
     empty.className = 'empty-result';
     empty.textContent = 'لم أقف على نتائج مطابقة في نطاق البحث الحالي. تذكّر أن قلة النتائج لا تثبت عدم وجود المسألة في التراث؛ جرّب اختصار العبارة أو إزالة التقييد بالمؤلف أو القسم.';
@@ -754,6 +754,11 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
 // ============================================================
 // Submitting a Question
 // ============================================================
+function resizePromptInput() {
+  els.promptInput.style.height = 'auto';
+  els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 180)}px`;
+}
+
 async function handleSubmit(questionText) {
   const question = questionText.trim();
   if (!question || state.busy) return;
@@ -764,6 +769,7 @@ async function handleSubmit(questionText) {
   els.btnScope.setAttribute('aria-expanded', 'false');
 
   const options = getOptions();
+  const previousSessionId = state.currentSessionId;
   const sess = ensureSession(question);
   els.welcomeView.hidden = true;
   els.messagesStream.hidden = false;
@@ -794,8 +800,25 @@ async function handleSubmit(questionText) {
     if (!res.ok) {
       const errData = await readApiJson(res);
       if (errData.error === 'LLM_NOT_CONFIGURED') {
+        pending.remove();
+        uDiv.remove();
+        if (sess.id !== previousSessionId) {
+          state.sessions = state.sessions.filter((session) => session !== sess);
+          if (state.currentSessionId === sess.id) {
+            state.currentSessionId = previousSessionId;
+          }
+          renderHistory();
+        }
+        if (!els.messagesStream.childElementCount) {
+          els.welcomeView.hidden = false;
+          els.messagesStream.hidden = true;
+        }
+        els.promptInput.value = questionText;
+        resizePromptInput();
         els.welcomeLlmState.textContent = LLM_REQUIRED_MESSAGE;
         els.llmModal.hidden = false;
+        els.btnModalClose.focus();
+        return;
       }
       throw new Error(errData.message || errData.error || 'تعذّر بدء البحث');
     }
@@ -860,9 +883,9 @@ async function handleSubmit(questionText) {
   } finally {
     state.busy = false;
     els.btnSend.disabled = false;
-    els.promptInput.value = '';
-    els.promptInput.style.height = 'auto';
   }
+  els.promptInput.value = '';
+  els.promptInput.style.height = 'auto';
 }
 
 // ============================================================
@@ -963,10 +986,7 @@ function wireEvents() {
   });
 
   // Composer auto-resize & Enter submit
-  els.promptInput.addEventListener('input', () => {
-    els.promptInput.style.height = 'auto';
-    els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 180)}px`;
-  });
+  els.promptInput.addEventListener('input', resizePromptInput);
   els.promptInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1029,15 +1049,19 @@ function wireEvents() {
   });
 
   // LLM Modal
-  els.btnModalClose.addEventListener('click', () => { els.llmModal.hidden = true; });
+  const closeLlmModal = () => {
+    els.llmModal.hidden = true;
+    els.promptInput.focus();
+  };
+  els.btnModalClose.addEventListener('click', closeLlmModal);
   els.llmModal.addEventListener('click', (e) => {
-    if (e.target === els.llmModal) els.llmModal.hidden = true;
+    if (e.target === els.llmModal) closeLlmModal();
   });
 
   // Keyboard Escape closes panels quietly
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!els.llmModal.hidden) els.llmModal.hidden = true;
+      if (!els.llmModal.hidden) closeLlmModal();
       else if (!els.scopePanel.hidden) { els.scopePanel.hidden = true; els.btnScope.setAttribute('aria-expanded', 'false'); }
       else if (!els.readerDrawer.hidden) els.readerDrawer.hidden = true;
     }

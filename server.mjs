@@ -352,7 +352,7 @@ function getSmallTalkReply(rawQuestion) {
   if (wordCount > 6) return null;
 
   if (/^(السلام عليكم|سلام عليكم|سلام|وعليكم السلام)(\s+ورحمه الله(\s+وبركاته)?)?$/.test(norm)) {
-    return 'وعليكم السلام ورحمة الله وبركاته. أهلًا بك في «بيت الحكمة». اكتب مسألتك أو عبارةً من الكتاب أو حديثًا تودّ تخريجه، وسأعود إليك بالنص الأصلي موثّقًا بالمجلد والصفحة.';
+    return 'وعليكم السلام ورحمة الله وبركاته. أهلًا بك في «بيت الحكمة». اكتب مسألتك أو عبارةً من كتاب أو حديثًا تودّ تخريجه، وسأبحث لك في المكتبة الشاملة وأعود إليك بإجابة موثّقة بالمجلد والصفحة.';
   }
   if (/^(هلا|هلا والله|يا هلا|اهلا|اهلين|مرحبا|مراحب|حياك|حي الله|صباح الخير|مساء الخير|الو|hi|hello|hey|salam)$/.test(norm)) {
     return 'أهلًا وسهلًا بك في «بيت الحكمة». اكتب موضوعًا أو قاعدةً فقهيةً أو مسألةً لغويةً أو نصًا تبحث عنه في المكتبة الشاملة، وسأفتّش لك عنه مباشرةً.';
@@ -1442,7 +1442,7 @@ server.requestTimeout = 120_000;
 
 server.listen(PORT, HOST, () => {
   const llm = getLlmConfig();
-  console.log(`بيت الحكمة يعمل الآن على: http://${HOST}:${PORT}`);
+  console.log(`بيت الحكمة يعمل الآن على: http://${HOST}:${server.address().port}`);
   console.log(`وسيط المكتبة الشاملة (MCP): ${SHAMELA_MCP_URL}`);
   console.log(`حالة LLM API: ${llm.configured ? `مفعّل (${llm.provider} / ${llm.model})` : 'غير مضبوط (أضف مفتاح LLM API على الخادم لتفعيل البحث)'}`);
   console.log(`الحماية: Same-Origin CSRF ✓ · Security Headers/CSP ✓ · Daily Hybrid Cap: ${DAILY_HYBRID_LIMIT || '∞'} · Access Token: ${APP_ACCESS_TOKEN ? 'مفعّل' : 'اختياري غير مضبوط'}`);

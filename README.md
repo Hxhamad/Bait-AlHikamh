@@ -1,12 +1,12 @@
 # بيت الحكمة — Bait Al-Hikamh
 
-وكيل بحث موثّق بالذكاء الاصطناعي داخل **المكتبة الشاملة** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يتطلب البحث مفتاح API لمزوّد النموذج على خادم التطبيق، ويصل إلى خادم الشاملة الرسمي **للقراءة فقط** عبر وسيط على نفس النطاق (Same-Origin Proxy). [`mcp.shamela.ws`](https://mcp.shamela.ws)
+وكيل بحث موثّق بالذكاء الاصطناعي داخل **المكتبة الشاملة** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يتطلب البحث مفتاح API لمزوّد النموذج على خادم التطبيق، ويتيح وصولًا **للقراءة فقط** عبر وسيط على نفس النطاق (Same-Origin Proxy) متصل بخادم الشاملة الرسمي [`mcp.shamela.ws`](https://mcp.shamela.ws).
 
 > Bait Al-Hikamh is a zero-dependency Arabic research and reading app with deterministic citation verification. Research requires a server-side LLM API key and uses the official Al-Maktaba Al-Shamela MCP server for read-only access.
 
 ## المزايا
 
-1. **البحث الموثّق بالذكاء الاصطناعي («هجين بالذكاء»)**
+1. **البحث الموثّق بالذكاء الاصطناعي**
    - يدعم `deepseek` بنموذج `deepseek-flash` افتراضيًا، ويدعم أيضًا `openai` و`gemini` و`anthropic` وأي مزوّد متوافق مع OpenAI عبر HTTPS.
    - يُتيح تضييق نطاق البحث بحسب القسم الرسمي والمؤلف والكتاب.
    - يتضمن مدقّق عزو حتميًا يطابق كل رابط `shamela.ws/book/<id>/<page>` مع سجلات الأدوات الفعلية ويميّز الروابط غير المطابقة بصريًا.
