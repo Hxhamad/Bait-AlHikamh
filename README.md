@@ -1,20 +1,17 @@
-# الخزانة الهادئة — Shamela Quiet Reader
+# بيت الحكمة — Bait Al-Hikamh
 
-وكيل ذكاء اصطناعي هادئ ومحرك بحث قرائي يعمل **للقراءة فقط** داخل **المكتبة الشاملة** عبر الخادم الرسمي المجاني [`mcp.shamela.ws`](https://mcp.shamela.ws) من خلال وسيط رقيق (Same-Origin Proxy)، بواجهة عربية هادئة خالية من الاعتماديات الخارجية (`Node.js >= 20` + HTML/CSS/ES Modules).
+وكيل بحث موثّق بالذكاء الاصطناعي داخل **المكتبة الشاملة** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يتطلب البحث مفتاح API لمزوّد النموذج على خادم التطبيق، ويتيح وصولًا **للقراءة فقط** عبر وسيط على نفس النطاق (Same-Origin Proxy) متصل بخادم الشاملة الرسمي [`mcp.shamela.ws`](https://mcp.shamela.ws).
 
-> **English summary:** A zero-dependency, read-only Arabic research & quiet reading web app connected to the official Al-Maktaba Al-Shamela MCP server (`https://mcp.shamela.ws`). Offers two modes: pure extractive verbatim search (no API key required) and a provider-agnostic hybrid LLM mode (defaulting to DeepSeek) with deterministic citation verification, strict CSP, and Same-Origin CSRF protection.
+> Bait Al-Hikamh is a zero-dependency Arabic research and reading app with deterministic citation verification. Research requires a server-side LLM API key and uses the official Al-Maktaba Al-Shamela MCP server for read-only access.
 
-## المزايا والوضعان
+## المزايا
 
-1. **«محقق صافي» (Extractive)** — يعمل فورًا **بلا مفتاح API**:
-   - طبقة قرار حتمية عربية تصنّف المطلب والعمق وتختار المتن أو الحاشية.
-   - يعرض نصوص المصادر المفتوحة بحرفها مع إبراز الكلمات وتجاوز التشكيل، ودون أي توليد نثري.
-   - دعم تصفية ٤٠ قسمًا رسميًا، والمؤلف والكتاب، وتصفح المزيد عبر `next_cursor`.
-2. **«هجين بالذكاء» (Hybrid)** — اختياري عند ضبط مفتاح API على الخادم فقط:
-   - يدعم `deepseek` (الافتراضي: `deepseek-flash` / `DeepSeek-V4.1-Flash-1214`) وكذلك `openai` و`gemini` و`anthropic` وأي مزوّد متوافق مع OpenAI عبر HTTPS.
+1. **البحث الموثّق بالذكاء الاصطناعي**
+   - يدعم `deepseek` بنموذج `deepseek-flash` افتراضيًا، ويدعم أيضًا `openai` و`gemini` و`anthropic` وأي مزوّد متوافق مع OpenAI عبر HTTPS.
+   - يُتيح تضييق نطاق البحث بحسب القسم الرسمي والمؤلف والكتاب.
    - يتضمن مدقّق عزو حتميًا يطابق كل رابط `shamela.ws/book/<id>/<page>` مع سجلات الأدوات الفعلية ويميّز الروابط غير المطابقة بصريًا.
    - بث مباشر هادئ لخطوات الأدوات (`NDJSON`) مع أثر أدوات قابل للطي.
-3. **مقعد القراءة الجانبي**:
+2. **مقعد القراءة الجانبي**
    - فصل تام بين **متن المصنّف** و**حاشية المحقق** مع تنقّل بين الصفحات ونسخ العزو العربي أو بصيغة Markdown.
    - وضع القراءة الهادئة (Zen)، والسمة النهارية (أبيض عاجي مائل للأصفر وحبر أسود) والمسائية المعكوسة، وتكبير/تصغير خط القراءة (`Amiri` + `IBM Plex Sans Arabic`).
 
@@ -22,7 +19,7 @@
 
 ```bash
 cp .env.example .env
-# (اختياري) ضع DEEPSEEK_API_KEY داخل .env لتفعيل الوضع الهجين
+# ضع DEEPSEEK_API_KEY داخل .env لتفعيل البحث الموثّق
 npm start
 ```
 

@@ -1,22 +1,17 @@
 // ============================================================
-// الخزانة الهادئة — Client Application (Vanilla ES Module)
+// بيت الحكمة — Client Application (Vanilla ES Module)
 // Calm Antigravity-style Arabic reading UX over Shamela MCP
 // ============================================================
 
 const STORAGE_KEY = 'shamela_quiet_sessions_v1';
 const PREFS_KEY = 'shamela_quiet_prefs_v1';
+const LLM_REQUIRED_MESSAGE = 'يتطلب مفتاح LLM API على الخادم';
 
 const state = {
-  mode: 'extractive', // 'extractive' | 'hybrid'
   theme: 'light',
   readSize: 19,
   field: 'body', // 'body' | 'footnotes'
   categories: [],
-  healthLoaded: false,
-  llmConfigured: false,
-  llmProvider: 'openai',
-  llmModel: '',
-  shamelaOk: false,
   sessions: [],
   currentSessionId: null,
   busy: false,
@@ -40,8 +35,6 @@ const els = {
   appShell: $('appShell'),
   connectionHint: $('connectionHint'),
   welcomeLlmState: $('welcomeLlmState'),
-  modeExtractive: $('modeExtractive'),
-  modeHybrid: $('modeHybrid'),
   btnFontDec: $('btnFontDec'),
   btnFontInc: $('btnFontInc'),
   btnZen: $('btnZen'),
@@ -86,7 +79,6 @@ const els = {
   readerExternalLink: $('readerExternalLink'),
   llmModal: $('llmModal'),
   btnModalClose: $('btnModalClose'),
-  btnModalSwitchExtractive: $('btnModalSwitchExtractive'),
   toast: $('toast'),
 };
 
@@ -364,18 +356,6 @@ function setField(field) {
   renderActiveFilters();
 }
 
-function setMode(mode) {
-  state.mode = mode === 'hybrid' ? 'hybrid' : 'extractive';
-  els.modeExtractive.classList.toggle('active', state.mode === 'extractive');
-  els.modeExtractive.setAttribute('aria-selected', String(state.mode === 'extractive'));
-  els.modeHybrid.classList.toggle('active', state.mode === 'hybrid');
-  els.modeHybrid.setAttribute('aria-selected', String(state.mode === 'hybrid'));
-
-  if (state.mode === 'hybrid' && state.healthLoaded && !state.llmConfigured) {
-    els.llmModal.hidden = false;
-  }
-}
-
 // ============================================================
 // Rendering Turns (Antigravity Quiet Tool Trail + Verbatim Cards)
 // ============================================================
@@ -535,7 +515,7 @@ function createCompactRow(item, keywords = []) {
   return row;
 }
 
-function renderTurnElement(turn, sessionRef) {
+function renderTurnElement(turn) {
   const frag = document.createDocumentFragment();
 
   // User turn
@@ -571,7 +551,7 @@ function renderTurnElement(turn, sessionRef) {
     return frag;
   }
 
-  // 3. Hybrid LLM answer prose (when in hybrid mode)
+  // 3. Hybrid answer and citation verification
   if (turn.mode === 'hybrid' && turn.answer) {
     const verifiedSet = new Set();
     for (const s of turn.evidenceSources || []) if (s.citation?.url) verifiedSet.add(s.citation.url);
@@ -601,18 +581,9 @@ function renderTurnElement(turn, sessionRef) {
         : `<span>تنبيه: ${toArabicDigits(turn.verification.unverifiedCount)} إحالة لم تتطابق حرفيًا مع نتائج الأدوات</span>`;
       aDiv.appendChild(vn);
     }
-  } else {
-    // Mode 1: Calm extractive intro (zero generated claims!)
-    const evCount = turn.evidenceSources?.length || 0;
-    const lead = document.createElement('p');
-    lead.className = 'agent-lead';
-    if (evCount > 0 || turn.totalHits > 0) {
-      lead.innerHTML = `وقفتُ في <strong>المكتبة الشاملة</strong> على <strong>${toArabicDigits(evCount)}</strong> مواضع مفتوحة بالكامل ضمن <strong>${toArabicDigits(turn.totalHits)}</strong> نتيجة مطابقة لعبارة: «${escapeHtml(keywords.join(' · '))}». النصوص معروضةٌ أدناه بحرفها دون توليد أو تلخيص.`;
-    }
-    aDiv.appendChild(lead);
   }
 
-  // 3. Opened Verbatim Evidence Cards
+  // 4. Sources from current and saved sessions
   const openedSources = turn.evidenceSources || [];
   if (openedSources.length > 0) {
     const grp = document.createElement('div');
@@ -625,14 +596,14 @@ function renderTurnElement(turn, sessionRef) {
     `;
     openedSources.forEach((ev, i) => grp.appendChild(createEvidenceCard(ev, i, keywords)));
     aDiv.appendChild(grp);
-  } else if (turn.mode === 'extractive' && !(turn.layers?.length)) {
+  } else if (turn.mode !== 'greeting' && !(turn.layers?.length) && !turn.answer) {
     const empty = document.createElement('div');
     empty.className = 'empty-result';
     empty.textContent = 'لم أقف على نتائج مطابقة في نطاق البحث الحالي. تذكّر أن قلة النتائج لا تثبت عدم وجود المسألة في التراث؛ جرّب اختصار العبارة أو إزالة التقييد بالمؤلف أو القسم.';
     aDiv.appendChild(empty);
   }
 
-  // 4. Additional previews from layers (not already shown as full evidence cards)
+  // 5. Additional previews from layers (not already shown as full evidence cards)
   const openedKeys = new Set(openedSources.map((s) => `${s.book_id}:${s.page_id}`));
   for (const layer of turn.layers || []) {
     const remaining = (layer.items || []).filter((it) => !openedKeys.has(`${it.book_id}:${it.page_id}`) && !it.opened);
@@ -657,19 +628,6 @@ function renderTurnElement(turn, sessionRef) {
     aDiv.appendChild(detailsEl);
   }
 
-  // 5. Pagination (next_cursor) for Extractive Mode
-  if (turn.mode === 'extractive' && turn.next_cursor) {
-    const moreWrap = document.createElement('div');
-    moreWrap.className = 'load-more-wrap';
-    const moreBtn = document.createElement('button');
-    moreBtn.type = 'button';
-    moreBtn.className = 'pill-btn';
-    moreBtn.textContent = 'استعراض نتائج إضافية من الشاملة';
-    moreBtn.addEventListener('click', () => loadMoreExtractive(turn, sessionRef, moreBtn));
-    moreWrap.appendChild(moreBtn);
-    aDiv.appendChild(moreWrap);
-  }
-
   frag.appendChild(aDiv);
   return frag;
 }
@@ -686,55 +644,7 @@ function renderCurrentSession() {
   els.messagesStream.hidden = false;
   els.messagesStream.innerHTML = '';
   for (const turn of sess.turns) {
-    els.messagesStream.appendChild(renderTurnElement(turn, sess));
-  }
-}
-
-async function loadMoreExtractive(turn, sessionRef, btn) {
-  btn.disabled = true;
-  btn.textContent = 'يجلب المزيد…';
-  try {
-    const res = await fetch('/api/research/extractive', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        question: turn.question,
-        options: turn.options || {},
-        cursor: turn.next_cursor,
-      }),
-    });
-    const data = await readApiJson(res);
-    if (!res.ok) throw new Error(data.error || 'تعذّر جلب المزيد');
-
-    const seenEv = new Set((turn.evidenceSources || []).map((s) => `${s.book_id}:${s.page_id}`));
-    for (const s of data.evidenceSources || []) {
-      const k = `${s.book_id}:${s.page_id}`;
-      if (!seenEv.has(k)) {
-        turn.evidenceSources.push(s);
-        seenEv.add(k);
-      }
-    }
-    for (const nl of data.layers || []) {
-      const existing = turn.layers.find((l) => l.name === nl.name);
-      if (existing) {
-        const seenIt = new Set(existing.items.map((x) => `${x.book_id}:${x.page_id}`));
-        for (const it of nl.items) {
-          if (!seenIt.has(`${it.book_id}:${it.page_id}`)) existing.items.push(it);
-        }
-        existing.count = existing.items.length;
-      } else {
-        turn.layers.push(nl);
-      }
-    }
-    turn.totalHits = (turn.totalHits || 0) + (data.totalHits || 0);
-    turn.next_cursor = data.next_cursor || null;
-    turn.toolTrail = [...(turn.toolTrail || []), ...(data.toolTrail || [])];
-    saveSessions();
-    renderCurrentSession();
-  } catch (err) {
-    showToast(err.message);
-    btn.disabled = false;
-    btn.textContent = 'إعادة المحاولة';
+    els.messagesStream.appendChild(renderTurnElement(turn));
   }
 }
 
@@ -844,14 +754,14 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
 // ============================================================
 // Submitting a Question
 // ============================================================
+function resizePromptInput() {
+  els.promptInput.style.height = 'auto';
+  els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 180)}px`;
+}
+
 async function handleSubmit(questionText) {
   const question = questionText.trim();
   if (!question || state.busy) return;
-
-  if (state.mode === 'hybrid' && state.healthLoaded && !state.llmConfigured) {
-    els.llmModal.hidden = false;
-    return;
-  }
 
   state.busy = true;
   els.btnSend.disabled = true;
@@ -859,6 +769,7 @@ async function handleSubmit(questionText) {
   els.btnScope.setAttribute('aria-expanded', 'false');
 
   const options = getOptions();
+  const previousSessionId = state.currentSessionId;
   const sess = ensureSession(question);
   els.welcomeView.hidden = true;
   els.messagesStream.hidden = false;
@@ -874,93 +785,95 @@ async function handleSubmit(questionText) {
   pending.innerHTML = `
     <div class="quiet-loading">
       <span class="quiet-rule" aria-hidden="true"></span>
-      <span class="live-status-text">${state.mode === 'hybrid' ? 'يحلل السؤال ويُعدّ خطة البحث…' : 'يفتّش في المكتبة الشاملة…'}</span>
+      <span class="live-status-text">يحلل السؤال ويُعدّ خطة البحث…</span>
     </div>
   `;
   els.messagesStream.appendChild(pending);
   els.streamScroll.scrollTo({ top: els.streamScroll.scrollHeight, behavior: 'smooth' });
 
   try {
-    if (state.mode === 'extractive') {
-      const res = await fetch('/api/research/extractive', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, options }),
-      });
-      const data = await readApiJson(res);
-      if (!res.ok) throw new Error(data.error || 'تعذّر إتمام البحث');
-      const turn = { ...data, options };
-      sess.turns.push(turn);
-      saveSessions();
-      pending.replaceWith(renderTurnElement(turn, sess).lastChild);
-    } else {
-      const res = await fetch('/api/research/hybrid', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, options }),
-      });
-      if (!res.ok) {
-        const errData = await readApiJson(res);
-        if (errData.error === 'LLM_NOT_CONFIGURED') {
-          state.llmConfigured = false;
-          state.healthLoaded = true;
-          els.llmModal.hidden = false;
+    const res = await fetch('/api/research/hybrid', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, options }),
+    });
+    if (!res.ok) {
+      const errData = await readApiJson(res);
+      if (errData.error === 'LLM_NOT_CONFIGURED') {
+        pending.remove();
+        uDiv.remove();
+        if (sess.id !== previousSessionId) {
+          state.sessions = state.sessions.filter((session) => session !== sess);
+          if (state.currentSessionId === sess.id) {
+            state.currentSessionId = previousSessionId;
+          }
+          renderHistory();
         }
-        throw new Error(errData.message || errData.error || 'تعذّر تشغيل الوضع الهجين');
+        if (!els.messagesStream.childElementCount) {
+          els.welcomeView.hidden = false;
+          els.messagesStream.hidden = true;
+        }
+        els.promptInput.value = questionText;
+        resizePromptInput();
+        els.welcomeLlmState.textContent = LLM_REQUIRED_MESSAGE;
+        els.llmModal.hidden = false;
+        els.btnModalClose.focus();
+        return;
       }
-
-      const statusEl = pending.querySelector('.live-status-text');
-      const toolLabelAr = {
-        shamela_find: 'يبحث في المكتبة الشاملة…',
-        shamela_find_scoped: 'يبحث داخل كتب محددة…',
-        shamela_open: 'يفتح صفحة المصدر…',
-        shamela_open_many: 'يفتح صفحات مختارة للمراجعة…',
-      };
-      let finalTurn = null;
-      const processLine = (line) => {
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        let evt;
-        try {
-          evt = JSON.parse(trimmed);
-        } catch {
-          return;
-        }
-        if (evt.type === 'ping') return;
-        if (evt.type === 'status' && statusEl) statusEl.textContent = evt.message;
-        if (evt.type === 'tool_start' && statusEl) statusEl.textContent = toolLabelAr[evt.name] || 'يستدعي أداة الشاملة…';
-        if (evt.type === 'done' && evt.result) finalTurn = { ...evt.result, question, options };
-        if (evt.type === 'error') throw new Error(evt.message || 'تعذّر إكمال التحليل الهجين.');
-      };
-
-      if (res.body && typeof res.body.getReader === 'function') {
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let buf = '';
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split('\n');
-          buf = lines.pop() || '';
-          for (const line of lines) processLine(line);
-        }
-        buf += dec.decode();
-        if (buf.trim()) {
-          for (const line of buf.split('\n')) processLine(line);
-        }
-      } else {
-        const rawAll = await res.text();
-        for (const line of rawAll.split('\n')) processLine(line);
-      }
-
-      if (!finalTurn) {
-        throw new Error('لم يكتمل الرد من النموذج؛ أعد المحاولة بعد لحظات.');
-      }
-      sess.turns.push(finalTurn);
-      saveSessions();
-      pending.replaceWith(renderTurnElement(finalTurn, sess).lastChild);
+      throw new Error(errData.message || errData.error || 'تعذّر بدء البحث');
     }
+
+    const statusEl = pending.querySelector('.live-status-text');
+    const toolLabelAr = {
+      shamela_find: 'يبحث في المكتبة الشاملة…',
+      shamela_find_scoped: 'يبحث داخل كتب محددة…',
+      shamela_open: 'يفتح صفحة المصدر…',
+      shamela_open_many: 'يفتح صفحات مختارة للمراجعة…',
+    };
+    let finalTurn = null;
+    const processLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let evt;
+      try {
+        evt = JSON.parse(trimmed);
+      } catch {
+        return;
+      }
+      if (evt.type === 'ping') return;
+      if (evt.type === 'status' && statusEl) statusEl.textContent = evt.message;
+      if (evt.type === 'tool_start' && statusEl) statusEl.textContent = toolLabelAr[evt.name] || 'يستدعي أداة الشاملة…';
+      if (evt.type === 'done' && evt.result) finalTurn = { ...evt.result, question, options };
+      if (evt.type === 'error') throw new Error(evt.message || 'تعذّر إكمال التحليل الهجين.');
+    };
+
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const line of lines) processLine(line);
+      }
+      buf += dec.decode();
+      if (buf.trim()) {
+        for (const line of buf.split('\n')) processLine(line);
+      }
+    } else {
+      const rawAll = await res.text();
+      for (const line of rawAll.split('\n')) processLine(line);
+    }
+
+    if (!finalTurn) {
+      throw new Error('لم يكتمل الرد من النموذج؛ أعد المحاولة بعد لحظات.');
+    }
+    sess.turns.push(finalTurn);
+    saveSessions();
+    pending.replaceWith(renderTurnElement(finalTurn).lastChild);
   } catch (err) {
     const cleanMsg = friendlyErrorMessage(err.message);
     const errTurn = { question, error: cleanMsg };
@@ -970,9 +883,9 @@ async function handleSubmit(questionText) {
   } finally {
     state.busy = false;
     els.btnSend.disabled = false;
-    els.promptInput.value = '';
-    els.promptInput.style.height = 'auto';
   }
+  els.promptInput.value = '';
+  els.promptInput.style.height = 'auto';
 }
 
 // ============================================================
@@ -987,20 +900,15 @@ async function initHealthAndCategories() {
     const health = await hRes.json();
     const catData = await cRes.json();
 
-    state.shamelaOk = Boolean(health?.shamela?.ok);
-    state.llmConfigured = Boolean(health?.llm?.configured);
-    state.llmProvider = health?.llm?.provider || 'openai';
-    state.llmModel = health?.llm?.model || '';
-
-    if (state.shamelaOk) {
+    if (health?.shamela?.ok) {
       els.connectionHint.textContent = `متصل بـ ${health.shamela.title || 'الشاملة'} (${health.shamela.version || ''}) · للقراءة فقط`;
     } else {
       els.connectionHint.textContent = 'تعذّر الوصول المؤقت إلى خادم الشاملة';
     }
 
-    els.welcomeLlmState.textContent = state.llmConfigured
-      ? `الوضع الهجين جاهز (${state.llmProvider})`
-      : 'وضع المحقق الصافي يعمل فورًا';
+    els.welcomeLlmState.textContent = health?.llm?.configured
+      ? `جاهز للبحث الموثّق (${health.llm.provider || 'openai'})`
+      : LLM_REQUIRED_MESSAGE;
 
     state.categories = catData?.categories || [];
     for (const c of state.categories) {
@@ -1011,16 +919,10 @@ async function initHealthAndCategories() {
     }
   } catch {
     els.connectionHint.textContent = 'الوسيط المحلي غير متصل';
-  } finally {
-    state.healthLoaded = true;
   }
 }
 
 function wireEvents() {
-  // Mode switch
-  els.modeExtractive.addEventListener('click', () => setMode('extractive'));
-  els.modeHybrid.addEventListener('click', () => setMode('hybrid'));
-
   // Font controls
   els.btnFontDec.addEventListener('click', () => {
     state.readSize = Math.max(15, state.readSize - 1);
@@ -1084,10 +986,7 @@ function wireEvents() {
   });
 
   // Composer auto-resize & Enter submit
-  els.promptInput.addEventListener('input', () => {
-    els.promptInput.style.height = 'auto';
-    els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 180)}px`;
-  });
+  els.promptInput.addEventListener('input', resizePromptInput);
   els.promptInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1150,19 +1049,19 @@ function wireEvents() {
   });
 
   // LLM Modal
-  els.btnModalClose.addEventListener('click', () => { els.llmModal.hidden = true; });
-  els.btnModalSwitchExtractive.addEventListener('click', () => {
+  const closeLlmModal = () => {
     els.llmModal.hidden = true;
-    setMode('extractive');
-  });
+    els.promptInput.focus();
+  };
+  els.btnModalClose.addEventListener('click', closeLlmModal);
   els.llmModal.addEventListener('click', (e) => {
-    if (e.target === els.llmModal) els.llmModal.hidden = true;
+    if (e.target === els.llmModal) closeLlmModal();
   });
 
   // Keyboard Escape closes panels quietly
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!els.llmModal.hidden) els.llmModal.hidden = true;
+      if (!els.llmModal.hidden) closeLlmModal();
       else if (!els.scopePanel.hidden) { els.scopePanel.hidden = true; els.btnScope.setAttribute('aria-expanded', 'false'); }
       else if (!els.readerDrawer.hidden) els.readerDrawer.hidden = true;
     }

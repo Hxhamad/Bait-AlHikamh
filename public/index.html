@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>الخزانة الهادئة — فهرس البحث القرائي في المكتبة الشاملة</title>
+    <title>بيت الحكمة — البحث الموثّق في المكتبة الشاملة</title>
     <meta
       name="description"
-      content="مساحة مطالعة هادئة للقراءة فقط مربوطة بخادم المكتبة الشاملة الرسمي (MCP)، تعرض النصوص الأصلية موثّقة بالمجلد والصفحة وفصل المتن عن الحاشية."
+      content="بحث بالذكاء الاصطناعي في المكتبة الشاملة عبر خادمها الرسمي (MCP) للقراءة فقط، مع إحالات موثّقة وعرض النص الأصلي مفصولًا عن الحاشية."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261221" />
+    <link rel="stylesheet" href="/styles.css?v=20261223" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -41,36 +41,10 @@
               </svg>
             </span>
             <span class="brand-text">
-              <span class="brand-name">الخزانة الهادئة</span>
+              <span class="brand-name">بيت الحكمة</span>
               <span class="brand-sub" id="connectionHint">المكتبة الشاملة · للقراءة فقط</span>
             </span>
           </a>
-        </div>
-
-        <!-- Underline Mode Switch (zero colored dots) -->
-        <div class="mode-switch" role="tablist" aria-label="نمط البحث">
-          <button
-            type="button"
-            role="tab"
-            id="modeExtractive"
-            class="mode-btn active"
-            aria-selected="true"
-            data-mode="extractive"
-            title="يعرض النصوص الأصلية من الشاملة حرفيًا دون توليد أو تلخيص"
-          >
-            محقق صافي
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="modeHybrid"
-            class="mode-btn"
-            aria-selected="false"
-            data-mode="hybrid"
-            title="يجمع بين بحث الشاملة وصياغة موثّقة بالمجلد والصفحة"
-          >
-            هجين بالذكاء
-          </button>
         </div>
 
         <!-- Quiet Reading Controls -->
@@ -161,7 +135,7 @@
                 <span class="sep" aria-hidden="true">·</span>
                 <span><code>mcp.shamela.ws</code></span>
                 <span class="sep" aria-hidden="true">·</span>
-                <span id="welcomeLlmState">وضع المحقق الصافي يعمل فورًا</span>
+                <span id="welcomeLlmState">مربوط بخادم الشاملة الرسمي</span>
               </div>
 
               <!-- Table-of-contents style quick index -->
@@ -344,7 +318,7 @@
       <!-- LLM Notice Modal -->
       <div class="modal-backdrop" id="llmModal" hidden>
         <div class="modal-card" role="dialog" aria-labelledby="llmModalTitle" aria-modal="true">
-          <h2 class="modal-title" id="llmModalTitle">تفعيل الوضع الهجين</h2>
+          <h2 class="modal-title" id="llmModalTitle">تفعيل البحث الموثّق</h2>
           <p class="modal-text">
             لم يُضبط مفتاح <code>DEEPSEEK_API_KEY</code> على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم:
           </p>
@@ -353,11 +327,7 @@
             <li><code>DEEPSEEK_API_KEY=***</code> (يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
             <li><code>LLM_MODEL=deepseek-flash</code> أو <code>deepseek-v4-pro</code></li>
           </ul>
-          <p class="modal-text muted">
-            وحتى يتم ربط المفتاح، يعمل <strong>«محقق صافي»</strong> مباشرةً وبالمجان عبر الخادم الرسمي للمكتبة الشاملة دون توليد.
-          </p>
           <div class="modal-actions">
-            <button type="button" class="pill-btn" id="btnModalSwitchExtractive">متابعة في وضع محقق صافي</button>
             <button type="button" class="pill-btn primary" id="btnModalClose">حسنًا</button>
           </div>
         </div>
@@ -367,6 +337,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20261221"></script>
+    <script type="module" src="/app.js?v=20261223"></script>
   </body>
 </html>
