@@ -15,7 +15,7 @@ const RESEARCH_TIMEOUT_MESSAGE = 'انتهت مهلة البحث. أعد الم�
 
 const state = {
   theme: 'light',
-  readSize: 19,
+  readSize: 21,
   field: 'body', // 'body' | 'footnotes'
   categories: [],
   sessions: [],
@@ -85,6 +85,17 @@ const els = {
   readerExternalLink: $('readerExternalLink'),
   llmModal: $('llmModal'),
   btnModalClose: $('btnModalClose'),
+  aboutModal: $('aboutModal'),
+  btnAboutClose: $('btnAboutClose'),
+  navHome: $('navHome'),
+  navExamples: $('navExamples'),
+  navHistory: $('navHistory'),
+  navAbout: $('navAbout'),
+  btnHeroCta: $('btnHeroCta'),
+  suggestionsSection: $('suggestionsSection'),
+  footerAbout: $('footerAbout'),
+  footerHistory: $('footerHistory'),
+  footerNewChat: $('footerNewChat'),
   toast: $('toast'),
 };
 
@@ -224,7 +235,7 @@ function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     if (p.theme === 'dark' || p.theme === 'light') state.theme = p.theme;
-    if (Number.isFinite(p.readSize)) state.readSize = Math.min(26, Math.max(15, p.readSize));
+    if (Number.isFinite(p.readSize)) state.readSize = Math.min(28, Math.max(16, p.readSize));
   } catch {}
   applyPrefs();
 }
@@ -238,6 +249,7 @@ function savePrefs() {
 function applyPrefs() {
   document.documentElement.setAttribute('data-theme', state.theme);
   document.documentElement.style.setProperty('--read-size', `${state.readSize}px`);
+  if (els.btnTheme) els.btnTheme.textContent = state.theme === 'dark' ? 'نهاري' : 'ليلي';
 }
 
 function loadSessions() {
@@ -366,9 +378,6 @@ function setField(field) {
 // ============================================================
 // Rendering Turns (Antigravity Quiet Tool Trail + Verbatim Cards)
 // ============================================================
-const ICON_CHECK = '<svg class="ui-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
-const ICON_CHEVRON = '<svg class="ui-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
-
 function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification = null, plan = null) {
   const wrapper = document.createElement('div');
   wrapper.className = 'tool-disclosure';
@@ -385,7 +394,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   const badgeHtml = verification && !verification.allVerified
     ? `<span class="tool-status-badge warn">رابط غير مطابَق (${toArabicDigits(verification.unverifiedCount)})</span>`
     : okAll
-      ? `<span class="tool-status-badge"><span>تحقق العزو</span>${ICON_CHECK}</span>`
+      ? '<span class="tool-status-badge">تحقق العزو: مطابق</span>'
       : '<span class="tool-status-badge warn">تنبيه أداة</span>';
 
   const btn = document.createElement('button');
@@ -394,7 +403,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   btn.setAttribute('aria-expanded', 'false');
   btn.innerHTML = `
     <span class="tool-summary-main">
-      <span class="tool-chevron" aria-hidden="true">${ICON_CHEVRON}</span>
+      <span class="tool-toggle-label">عرض</span>
       <span>${escapeHtml(parts.join(' · '))}</span>
     </span>
     ${badgeHtml}
@@ -436,6 +445,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
     const open = !wrapper.classList.contains('open');
     wrapper.classList.toggle('open', open);
     btn.setAttribute('aria-expanded', String(open));
+    btn.querySelector('.tool-toggle-label').textContent = open ? 'إخفاء' : 'عرض';
     details.hidden = !open;
   });
 
@@ -584,7 +594,7 @@ function renderTurnElement(turn) {
       const vn = document.createElement('div');
       vn.className = `verify-note${turn.verification.allVerified ? '' : ' warn'}`;
       vn.innerHTML = turn.verification.allVerified
-        ? `${ICON_CHECK}<span>تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لسجل الشاملة</span>`
+        ? `<span>تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لسجل الشاملة</span>`
         : `<span>تنبيه: ${toArabicDigits(turn.verification.unverifiedCount)} إحالة لم تتطابق حرفيًا مع نتائج الأدوات</span>`;
       aDiv.appendChild(vn);
     }
@@ -622,9 +632,13 @@ function renderTurnElement(turn) {
     const summary = document.createElement('summary');
     summary.className = 'group-heading group-summary';
     summary.innerHTML = `
-      <span class="summary-title-wrap"><span class="summary-chevron" aria-hidden="true">${ICON_CHEVRON}</span><span>${escapeHtml(layer.label)} (معاينات إضافية)</span></span>
+      <span class="summary-title-wrap"><span class="summary-marker">${detailsEl.open ? 'إخفاء' : 'عرض'}</span><span>${escapeHtml(layer.label)} (معاينات إضافية)</span></span>
       <span class="group-count">${toArabicDigits(remaining.length)} كتاب</span>
     `;
+    detailsEl.addEventListener('toggle', () => {
+      const m = summary.querySelector('.summary-marker');
+      if (m) m.textContent = detailsEl.open ? 'إخفاء' : 'عرض';
+    });
     const list = document.createElement('div');
     list.className = 'compact-list';
     for (const it of remaining) {
@@ -767,7 +781,9 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
 // ============================================================
 function resizePromptInput() {
   els.promptInput.style.height = 'auto';
-  els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 180)}px`;
+  const nextHeight = Math.min(els.promptInput.scrollHeight, 180);
+  els.promptInput.style.height = `${nextHeight}px`;
+  els.promptInput.style.overflowY = els.promptInput.scrollHeight > 180 ? 'auto' : 'hidden';
 }
 
 async function fetchResearchJson(url, options, signal) {
@@ -1019,19 +1035,20 @@ async function initHealthAndCategories() {
 function wireEvents() {
   // Font controls
   els.btnFontDec.addEventListener('click', () => {
-    state.readSize = Math.max(15, state.readSize - 1);
+    state.readSize = Math.max(16, state.readSize - 1);
     applyPrefs();
     savePrefs();
   });
   els.btnFontInc.addEventListener('click', () => {
-    state.readSize = Math.min(26, state.readSize + 1);
+    state.readSize = Math.min(28, state.readSize + 1);
     applyPrefs();
     savePrefs();
   });
 
   // Zen mode
   els.btnZen.addEventListener('click', () => {
-    els.appShell.classList.toggle('zen-mode');
+    const active = els.appShell.classList.toggle('zen-mode');
+    els.btnZen.textContent = active ? 'عادي' : 'تركيز';
   });
 
   // Theme toggle
@@ -1041,23 +1058,51 @@ function wireEvents() {
     savePrefs();
   });
 
-  // New chat / Home
+  // New chat / Home / Navigation
+  const setNavCurrent = (activeBtn) => {
+    [els.navHome, els.navExamples].forEach((b) => {
+      if (!b) return;
+      if (b === activeBtn) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+  };
   const startNew = (e) => {
     if (e) e.preventDefault();
     cancelActiveResearch();
     state.currentSessionId = null;
     renderCurrentSession();
     renderHistory();
+    setNavCurrent(els.navHome);
+    els.streamScroll.scrollTo({ top: 0, behavior: 'smooth' });
     els.promptInput.focus();
   };
+  const toggleHistory = () => {
+    els.historyDrawer.hidden = !els.historyDrawer.hidden;
+  };
   els.btnNewChat.addEventListener('click', startNew);
+  els.footerNewChat?.addEventListener('click', startNew);
+  els.navHome?.addEventListener('click', startNew);
   $('brandHome').addEventListener('click', startNew);
+  els.btnHeroCta?.addEventListener('click', () => {
+    els.promptInput.focus();
+    els.promptInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  els.navExamples?.addEventListener('click', () => {
+    if (els.welcomeView.hidden) {
+      cancelActiveResearch();
+      state.currentSessionId = null;
+      renderCurrentSession();
+      renderHistory();
+    }
+    setNavCurrent(els.navExamples);
+    els.suggestionsSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   window.addEventListener('pagehide', cancelActiveResearch);
 
   // History drawer
-  els.btnHistory.addEventListener('click', () => {
-    els.historyDrawer.hidden = !els.historyDrawer.hidden;
-  });
+  els.btnHistory.addEventListener('click', toggleHistory);
+  els.navHistory?.addEventListener('click', toggleHistory);
+  els.footerHistory?.addEventListener('click', toggleHistory);
   els.btnCloseHistory.addEventListener('click', () => {
     els.historyDrawer.hidden = true;
   });
@@ -1155,12 +1200,31 @@ function wireEvents() {
     if (e.target === els.llmModal) closeLlmModal();
   });
 
+  // About Modal
+  const openAboutModal = () => {
+    if (!els.aboutModal) return;
+    els.aboutModal.hidden = false;
+    els.btnAboutClose?.focus();
+  };
+  const closeAboutModal = () => {
+    if (!els.aboutModal) return;
+    els.aboutModal.hidden = true;
+  };
+  els.navAbout?.addEventListener('click', openAboutModal);
+  els.footerAbout?.addEventListener('click', openAboutModal);
+  els.btnAboutClose?.addEventListener('click', closeAboutModal);
+  els.aboutModal?.addEventListener('click', (e) => {
+    if (e.target === els.aboutModal) closeAboutModal();
+  });
+
   // Keyboard Escape closes panels quietly
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!els.llmModal.hidden) closeLlmModal();
+      else if (els.aboutModal && !els.aboutModal.hidden) closeAboutModal();
       else if (!els.scopePanel.hidden) { els.scopePanel.hidden = true; els.btnScope.setAttribute('aria-expanded', 'false'); }
       else if (!els.readerDrawer.hidden) els.readerDrawer.hidden = true;
+      else if (!els.historyDrawer.hidden) els.historyDrawer.hidden = true;
     }
   });
 }
