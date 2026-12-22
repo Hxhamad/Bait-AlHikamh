@@ -6,90 +6,67 @@
     <title>بيت الحكمة — البحث الموثّق في المكتبة الشاملة</title>
     <meta
       name="description"
-      content="بحث بالذكاء الاصطناعي في المكتبة الشاملة عبر خادمها الرسمي (MCP) للقراءة فقط، مع إحالات موثّقة وعرض النص الأصلي مفصولًا عن الحاشية."
+      content="بيت الحكمة: بحث بالذكاء الاصطناعي في المكتبة الشاملة عبر خادمها الرسمي (MCP) للقراءة فقط، مع إحالات موثّقة وعرض المتن مفصولًا عن حاشية المحقق."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261223" />
+    <link rel="stylesheet" href="/styles.css?v=20261229" />
   </head>
   <body>
+    <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
+
     <div class="app-shell" id="appShell">
-      <!-- Top Editorial Header -->
+      <!-- Top Minimal Text-Only Header -->
       <header class="topbar" id="topbar">
         <div class="topbar-group topbar-brand">
           <button
             type="button"
-            class="icon-btn"
+            class="tool-text-btn history-mobile-btn"
             id="btnHistory"
             aria-label="سجل جلسات المطالعة"
-            title="سجل الجلسات"
-          >
-            <svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
-              <path d="M4 7h16M4 12h11M4 17h14" />
-            </svg>
-          </button>
+          >السجل</button>
 
-          <a href="/" class="brand-link" id="brandHome" title="جلسة مطالعة جديدة">
-            <span class="brand-mark" aria-hidden="true">
-              <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="square">
-                <path d="M5 4h14v16H5z" />
-                <path d="M9 8h6M9 12h6M9 16h4" />
-              </svg>
-            </span>
-            <span class="brand-text">
-              <span class="brand-name">بيت الحكمة</span>
-              <span class="brand-sub" id="connectionHint">المكتبة الشاملة · للقراءة فقط</span>
-            </span>
+          <a href="/" class="brand-link" id="brandHome" title="بيت الحكمة — الرئيسية">
+            <span class="brand-name">بيت الحكمة</span>
           </a>
         </div>
 
-        <!-- Quiet Reading Controls -->
+        <nav class="site-nav" aria-label="التنقل الرئيسي">
+          <button type="button" class="nav-link" id="navHome" aria-current="page">الرئيسية</button>
+          <button type="button" class="nav-link" id="navExamples">نماذج البحث</button>
+          <button type="button" class="nav-link" id="navHistory">السجل</button>
+          <button type="button" class="nav-link" id="navAbout">عن بيت الحكمة</button>
+        </nav>
+
         <div class="topbar-group topbar-actions">
           <div class="font-controls" aria-label="حجم خط القراءة">
-            <button type="button" class="icon-btn text-size-btn" id="btnFontDec" title="تصغير خط القراءة" aria-label="تصغير الخط">أ−</button>
-            <button type="button" class="icon-btn text-size-btn" id="btnFontInc" title="تكبير خط القراءة" aria-label="تكبير الخط">أ+</button>
+            <button type="button" class="tool-text-btn" id="btnFontDec" title="تصغير خط القراءة" aria-label="تصغير الخط">أ−</button>
+            <button type="button" class="tool-text-btn" id="btnFontInc" title="تكبير خط القراءة" aria-label="تكبير الخط">أ+</button>
           </div>
           <button
             type="button"
-            class="icon-btn"
+            class="tool-text-btn btn-zen-desktop"
             id="btnZen"
             title="وضع القراءة الهادئة"
             aria-label="تبديل وضع القراءة الهادئة"
-          >
-            <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
-              <path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6" />
-            </svg>
-          </button>
+          >تركيز</button>
           <button
             type="button"
-            class="icon-btn"
+            class="tool-text-btn"
             id="btnTheme"
-            title="تبديل النهار / المساء"
+            title="تبديل السمة اللونية"
             aria-label="تبديل السمة اللونية"
-          >
-            <svg class="ui-icon icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round">
-              <path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a6.8 6.8 0 0 0 10 10z" />
-            </svg>
-            <svg class="ui-icon icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
-              <circle cx="12" cy="12" r="3.5" />
-              <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" />
-            </svg>
-          </button>
+          >ليلي</button>
           <button
             type="button"
-            class="icon-btn"
+            class="btn btn-primary btn-sm topbar-cta"
             id="btnNewChat"
-            title="جلسة جديدة"
-            aria-label="بدء جلسة مطالعة جديدة"
-          >
-            <svg class="ui-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
+            title="بدء جلسة بحث جديدة"
+          >بحث جديد</button>
         </div>
       </header>
 
@@ -99,68 +76,105 @@
         <aside class="history-drawer" id="historyDrawer" aria-label="سجل جلسات المطالعة" hidden>
           <div class="drawer-head">
             <h2 class="drawer-title">سجل المطالعات</h2>
-            <button type="button" class="icon-btn" id="btnCloseHistory" aria-label="إغلاق السجل">
-              <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
-                <path d="M18 6L6 18M6 6l12 12" />
-              </svg>
-            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCloseHistory" aria-label="إغلاق السجل">إغلاق</button>
           </div>
           <p class="history-note">تُحفظ الجلسات محليًا في متصفحك فقط؛ لا يكتب الخادم شيئًا عن مطالعاتك.</p>
           <div class="history-list" id="historyList"></div>
           <div class="history-footer">
-            <button type="button" class="pill-btn subtle history-clear-btn" id="btnClearHistory">مسح السجل المحلي</button>
+            <button type="button" class="btn btn-secondary btn-sm history-clear-btn" id="btnClearHistory">مسح السجل المحلي</button>
           </div>
         </aside>
 
-        <!-- Center Reading Column -->
+        <!-- Center Reading Stage -->
         <section class="chat-stage" id="chatStage" aria-label="مساحة القراءة والبحث">
           <div class="stream-scroll" id="streamScroll">
-            <!-- Classical Title Page Welcome View -->
+            <!-- Landing Hero & Quick Search Grid -->
             <div class="welcome-view" id="welcomeView">
-              <div class="welcome-ornament" aria-hidden="true">
-                <svg viewBox="0 0 140 12" width="140" height="12" fill="none" stroke="currentColor" stroke-width="0.9">
-                  <line x1="0" y1="6" x2="58" y2="6" />
-                  <polygon points="70,1.5 74.5,6 70,10.5 65.5,6" />
-                  <line x1="82" y1="6" x2="140" y2="6" />
-                </svg>
-              </div>
-              <h1 class="welcome-title">مجلسُ القراءةِ الهادئة</h1>
-              <p class="welcome-subtitle">
-                ابحث في كتب التراث والعلوم العربية داخل <strong>المكتبة الشاملة</strong>،
-                واطّلع على النص الأصلي مفصولًا عن الحاشية وموثّقًا بالمجلد والصفحة.
-              </p>
+              <section class="hero-section" aria-labelledby="heroHeading">
+                <span class="hero-eyebrow">المكتبة الشاملة · للقراءة فقط</span>
+                <h1 class="welcome-title" id="heroHeading">ابحث في التراث العربي بثقةٍ وهدوء</h1>
+                <p class="welcome-subtitle">
+                  اطّلع على النصوص الأصلية من <strong>المكتبة الشاملة</strong> مفصولةً عن حاشية المحقق، مع إحالاتٍ موثّقة بالمجلد والصفحة دون توليد أو تكلّف.
+                </p>
+                <div class="hero-cta-row">
+                  <button type="button" class="btn btn-primary btn-lg" id="btnHeroCta">ابدأ البحث الآن</button>
+                </div>
+                <div class="welcome-meta" id="welcomeMeta">
+                  <span><code>mcp.shamela.ws</code></span>
+                  <span aria-hidden="true">·</span>
+                  <span id="welcomeLlmState">مربوط بخادم الشاملة الرسمي</span>
+                </div>
+              </section>
 
-              <div class="welcome-meta" id="welcomeMeta">
-                <span>للقراءة فقط</span>
-                <span class="sep" aria-hidden="true">·</span>
-                <span><code>mcp.shamela.ws</code></span>
-                <span class="sep" aria-hidden="true">·</span>
-                <span id="welcomeLlmState">مربوط بخادم الشاملة الرسمي</span>
-              </div>
+              <section class="suggestions-section" id="suggestionsSection" aria-labelledby="suggestionsHeading">
+                <div class="section-head">
+                  <h2 class="section-title" id="suggestionsHeading">نماذج للبحث</h2>
+                  <p class="section-desc">اختر مسألةً لتجربة العرض الموثّق وفصل الحاشية</p>
+                </div>
 
-              <!-- Table-of-contents style quick index -->
-              <div class="suggestions-list" aria-label="نماذج للبحث">
-                <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات">
-                  <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
-                  <span class="suggestion-label">القواعد الفقهية</span>
-                </button>
-                <button type="button" class="suggestion-row" data-prompt="وقوع اللام في جواب الشرط">
-                  <span class="suggestion-text">وقوع اللام في جواب الشرط</span>
-                  <span class="suggestion-label">النحو والصرف</span>
-                </button>
-                <button type="button" class="suggestion-row" data-prompt="المشقة تجلب التيسير">
-                  <span class="suggestion-text">المشقة تجلب التيسير وتطبيقاتها</span>
-                  <span class="suggestion-label">الأصول والقواعد</span>
-                </button>
-                <button type="button" class="suggestion-row" data-prompt="حديث إنما الأعمال بالنيات">
-                  <span class="suggestion-text">تخريج حديث «إنما الأعمال بالنيات»</span>
-                  <span class="suggestion-label">السنة والتخريج</span>
-                </button>
-              </div>
+                <div class="suggestions-list" aria-label="نماذج للبحث">
+                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات">
+                    <span class="suggestion-top">
+                      <span class="suggestion-label">القواعد الفقهية</span>
+                    </span>
+                    <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
+                  </button>
+
+                  <button type="button" class="suggestion-row" data-prompt="وقوع اللام في جواب الشرط">
+                    <span class="suggestion-top">
+                      <span class="suggestion-label">النحو والصرف</span>
+                    </span>
+                    <span class="suggestion-text">وقوع اللام في جواب الشرط</span>
+                  </button>
+
+                  <button type="button" class="suggestion-row" data-prompt="المشقة تجلب التيسير">
+                    <span class="suggestion-top">
+                      <span class="suggestion-label">الأصول والقواعد</span>
+                    </span>
+                    <span class="suggestion-text">المشقة تجلب التيسير وتطبيقاتها</span>
+                  </button>
+
+                  <button type="button" class="suggestion-row" data-prompt="حديث إنما الأعمال بالنيات">
+                    <span class="suggestion-top">
+                      <span class="suggestion-label">السنة والتخريج</span>
+                    </span>
+                    <span class="suggestion-text">تخريج حديث «إنما الأعمال بالنيات»</span>
+                  </button>
+                </div>
+              </section>
+
+              <section class="principles-strip" aria-label="مزايا بيت الحكمة">
+                <div class="principle-item">
+                  <h3 class="principle-title">إحالات متحقَّق منها</h3>
+                  <p class="principle-desc">تُطابَق الروابط مع نتائج أدوات الشاملة وتُعرض مع المجلد والصفحة.</p>
+                </div>
+                <div class="principle-item">
+                  <h3 class="principle-title">المتن منفصلٌ عن الحاشية</h3>
+                  <p class="principle-desc">افتح مقعد القراءة الجانبي لتصفّح النص الأصلي أو حاشية المحقق باستقلال.</p>
+                </div>
+                <div class="principle-item">
+                  <h3 class="principle-title">قراءةٌ هادئة وخصوصية محلية</h3>
+                  <p class="principle-desc">خادم قراءة فقط لا يحفظ جلساتك؛ سجلّك يبقى في متصفحك وحدك.</p>
+                </div>
+              </section>
             </div>
 
             <!-- Active Messages Stream -->
             <div class="messages-stream" id="messagesStream" hidden></div>
+
+            <!-- Text-Only Editorial Footer -->
+            <footer class="site-footer" id="siteFooter">
+              <div class="footer-brand">
+                <span class="footer-title">بيت الحكمة</span>
+                <span aria-hidden="true">·</span>
+                <span id="connectionHint">المكتبة الشاملة · للقراءة فقط</span>
+              </div>
+              <div class="footer-links">
+                <button type="button" class="footer-link" id="footerAbout">عن بيت الحكمة</button>
+                <button type="button" class="footer-link" id="footerHistory">سجل المطالعات</button>
+                <button type="button" class="footer-link" id="footerNewChat">بحث جديد</button>
+              </div>
+            </footer>
           </div>
 
           <!-- Docked Editorial Composer -->
@@ -172,7 +186,7 @@
                 <textarea
                   id="promptInput"
                   rows="1"
-                  placeholder="اكتب مسألتك أو عبارةً من الكتاب الذي تبحث عنه…"
+                  placeholder="اكتب مسألتك أو عبارةً للبحث في الشاملة…"
                   aria-label="عبارة البحث أو السؤال"
                   autocomplete="off"
                 ></textarea>
@@ -186,9 +200,6 @@
                       aria-expanded="false"
                       aria-controls="scopePanel"
                     >
-                      <svg class="ui-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
-                        <path d="M4 7h16M7 12h10M10 17h4" />
-                      </svg>
                       <span id="scopeBtnLabel">نطاق البحث</span>
                     </button>
 
@@ -209,12 +220,7 @@
                     id="btnSend"
                     aria-label="بحث وإرسال"
                     title="بحث (Enter)"
-                  >
-                    <span>بحث</span>
-                    <svg class="ui-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">
-                      <path d="M19 12H5M11 6l-6 6 6 6" />
-                    </svg>
-                  </button>
+                  >بحث</button>
                 </div>
               </form>
 
@@ -269,11 +275,7 @@
               <h2 class="reader-book-title" id="readerBookTitle">صفحة المصدر</h2>
               <p class="reader-citation-line" id="readerCitationLine"></p>
             </div>
-            <button type="button" class="icon-btn" id="btnCloseReader" aria-label="إغلاق مقعد القراءة">
-              <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
-                <path d="M18 6L6 18M6 6l12 12" />
-              </svg>
-            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCloseReader" aria-label="إغلاق مقعد القراءة">إغلاق</button>
           </div>
 
           <div class="reader-toolbar">
@@ -302,14 +304,11 @@
 
           <div class="reader-footer">
             <div class="reader-copy-group">
-              <button type="button" class="pill-btn" id="btnCopyCiteAr">نسخ العزو</button>
-              <button type="button" class="pill-btn" id="btnCopyCiteMd">Markdown</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCopyCiteAr">نسخ العزو</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCopyCiteMd">Markdown</button>
             </div>
             <a class="reader-external-link" id="readerExternalLink" href="#" target="_blank" rel="noopener noreferrer">
-              <span>فتح في shamela.ws</span>
-              <svg class="ui-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square">
-                <path d="M14 5h5v5M19 5l-9 9M17 14v5H5V7h5" />
-              </svg>
+              فتح في shamela.ws
             </a>
           </div>
         </aside>
@@ -328,7 +327,25 @@
             <li><code>LLM_MODEL=deepseek-flash</code> أو <code>deepseek-v4-pro</code></li>
           </ul>
           <div class="modal-actions">
-            <button type="button" class="pill-btn primary" id="btnModalClose">حسنًا</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnModalClose">حسنًا</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- About Bayt Al-Hikma Modal -->
+      <div class="modal-backdrop" id="aboutModal" hidden>
+        <div class="modal-card" role="dialog" aria-labelledby="aboutModalTitle" aria-modal="true">
+          <h2 class="modal-title" id="aboutModalTitle">عن بيت الحكمة</h2>
+          <p class="modal-text">
+            <strong>بيت الحكمة</strong> مساحة قراءة وبحث عربية هادئة متصلة بخادم <strong>المكتبة الشاملة</strong> الرسمي (<code>mcp.shamela.ws</code>) بوضع القراءة فقط.
+          </p>
+          <ul class="modal-list">
+            <li>يتحقق من مطابقة كل إحالةٍ وعنوان مع نتائج الأدوات المسترجعة من الشاملة.</li>
+            <li>يعرض <strong>المتن</strong> مستقلًا عن <strong>حاشية المحقق</strong> في مقعد القراءة الجانبي.</li>
+            <li>يحفظ سجل مطالعاتك محليًا في متصفحك فقط، ولا يكتب شيئًا على الخادم.</li>
+          </ul>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btnAboutClose">إغلاق</button>
           </div>
         </div>
       </div>
@@ -337,6 +354,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20261223"></script>
+    <script type="module" src="/app.js?v=20261229"></script>
   </body>
 </html>

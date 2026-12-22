@@ -13,7 +13,7 @@
 
 ## UI and Arabic copy
 
-- Keep the monochrome palette of ink black (`#151412`) and warm yellow-tinted ivory (`#FAF6EA`), with the inverted dark theme. Use hairline SVG icons exclusively. Keep colored accents, Unicode icon glyphs such as `✓`, `●`, `▾`, and `↗`, and inline `style=` attributes out of the interface. Bump both asset `?v=` values in `public/index.html` after any change to CSS or JavaScript.
+- Keep the strict two-color monochrome palette of black ink (`#151412`) and warm cream linen-textured paper (`#F4EFE3`), with the inverted dark theme, unified under `Scheherazade New`. Keep the interface text-only with zero images, logos, favicons, SVGs, colored accents, Unicode icon glyphs (such as `✓`, `●`, `▾`, and `↗`), or inline `style=` attributes. Bump both asset `?v=` values in `public/index.html` after any change to CSS or JavaScript.
 - Review every edited Arabic sentence for dangling links and obsolete mode labels. Remove dead branches and clear duplicate error bubbles when opening a modal. Preserve editor-footnote labels such as `حاشية المحقق` and `حواشي المحققين`.
 - Preserve backward compatibility with sessions and preferences saved under `shamela_quiet_sessions_v1` and `shamela_quiet_prefs_v1`.
 

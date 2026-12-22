@@ -6,15 +6,21 @@
 const STORAGE_KEY = 'shamela_quiet_sessions_v1';
 const PREFS_KEY = 'shamela_quiet_prefs_v1';
 const LLM_REQUIRED_MESSAGE = 'يتطلب مفتاح LLM API على الخادم';
+const RESEARCH_JOBS_URL = '/api/research/jobs';
+const RESEARCH_POLL_INTERVAL_MS = 1_200;
+const RESEARCH_POLL_RETRIES = 2;
+const RESEARCH_REQUEST_TIMEOUT_MS = 10_000;
+const RESEARCH_TIMEOUT_MS = 120_000;
+const RESEARCH_TIMEOUT_MESSAGE = 'انتهت مهلة البحث. أعد المحاولة بعد لحظات.';
 
 const state = {
   theme: 'light',
-  readSize: 19,
+  readSize: 21,
   field: 'body', // 'body' | 'footnotes'
   categories: [],
   sessions: [],
   currentSessionId: null,
-  busy: false,
+  activeResearch: null,
   reader: {
     open: false,
     book_id: null,
@@ -79,6 +85,17 @@ const els = {
   readerExternalLink: $('readerExternalLink'),
   llmModal: $('llmModal'),
   btnModalClose: $('btnModalClose'),
+  aboutModal: $('aboutModal'),
+  btnAboutClose: $('btnAboutClose'),
+  navHome: $('navHome'),
+  navExamples: $('navExamples'),
+  navHistory: $('navHistory'),
+  navAbout: $('navAbout'),
+  btnHeroCta: $('btnHeroCta'),
+  suggestionsSection: $('suggestionsSection'),
+  footerAbout: $('footerAbout'),
+  footerHistory: $('footerHistory'),
+  footerNewChat: $('footerNewChat'),
   toast: $('toast'),
 };
 
@@ -218,7 +235,7 @@ function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     if (p.theme === 'dark' || p.theme === 'light') state.theme = p.theme;
-    if (Number.isFinite(p.readSize)) state.readSize = Math.min(26, Math.max(15, p.readSize));
+    if (Number.isFinite(p.readSize)) state.readSize = Math.min(28, Math.max(16, p.readSize));
   } catch {}
   applyPrefs();
 }
@@ -232,6 +249,7 @@ function savePrefs() {
 function applyPrefs() {
   document.documentElement.setAttribute('data-theme', state.theme);
   document.documentElement.style.setProperty('--read-size', `${state.readSize}px`);
+  if (els.btnTheme) els.btnTheme.textContent = state.theme === 'dark' ? 'نهاري' : 'ليلي';
 }
 
 function loadSessions() {
@@ -283,6 +301,7 @@ function renderHistory() {
       <span class="history-item-meta">${escapeHtml(dateStr)} · ${toArabicDigits(s.turns.length)} سؤال</span>
     `;
     btn.addEventListener('click', () => {
+      cancelActiveResearch();
       state.currentSessionId = s.id;
       renderCurrentSession();
       renderHistory();
@@ -359,9 +378,6 @@ function setField(field) {
 // ============================================================
 // Rendering Turns (Antigravity Quiet Tool Trail + Verbatim Cards)
 // ============================================================
-const ICON_CHECK = '<svg class="ui-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
-const ICON_CHEVRON = '<svg class="ui-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
-
 function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification = null, plan = null) {
   const wrapper = document.createElement('div');
   wrapper.className = 'tool-disclosure';
@@ -378,7 +394,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   const badgeHtml = verification && !verification.allVerified
     ? `<span class="tool-status-badge warn">رابط غير مطابَق (${toArabicDigits(verification.unverifiedCount)})</span>`
     : okAll
-      ? `<span class="tool-status-badge"><span>تحقق العزو</span>${ICON_CHECK}</span>`
+      ? '<span class="tool-status-badge">تحقق العزو: مطابق</span>'
       : '<span class="tool-status-badge warn">تنبيه أداة</span>';
 
   const btn = document.createElement('button');
@@ -387,7 +403,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   btn.setAttribute('aria-expanded', 'false');
   btn.innerHTML = `
     <span class="tool-summary-main">
-      <span class="tool-chevron" aria-hidden="true">${ICON_CHEVRON}</span>
+      <span class="tool-toggle-label">عرض</span>
       <span>${escapeHtml(parts.join(' · '))}</span>
     </span>
     ${badgeHtml}
@@ -429,6 +445,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
     const open = !wrapper.classList.contains('open');
     wrapper.classList.toggle('open', open);
     btn.setAttribute('aria-expanded', String(open));
+    btn.querySelector('.tool-toggle-label').textContent = open ? 'إخفاء' : 'عرض';
     details.hidden = !open;
   });
 
@@ -577,7 +594,7 @@ function renderTurnElement(turn) {
       const vn = document.createElement('div');
       vn.className = `verify-note${turn.verification.allVerified ? '' : ' warn'}`;
       vn.innerHTML = turn.verification.allVerified
-        ? `${ICON_CHECK}<span>تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لسجل الشاملة</span>`
+        ? `<span>تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لسجل الشاملة</span>`
         : `<span>تنبيه: ${toArabicDigits(turn.verification.unverifiedCount)} إحالة لم تتطابق حرفيًا مع نتائج الأدوات</span>`;
       aDiv.appendChild(vn);
     }
@@ -615,9 +632,13 @@ function renderTurnElement(turn) {
     const summary = document.createElement('summary');
     summary.className = 'group-heading group-summary';
     summary.innerHTML = `
-      <span class="summary-title-wrap"><span class="summary-chevron" aria-hidden="true">${ICON_CHEVRON}</span><span>${escapeHtml(layer.label)} (معاينات إضافية)</span></span>
+      <span class="summary-title-wrap"><span class="summary-marker">${detailsEl.open ? 'إخفاء' : 'عرض'}</span><span>${escapeHtml(layer.label)} (معاينات إضافية)</span></span>
       <span class="group-count">${toArabicDigits(remaining.length)} كتاب</span>
     `;
+    detailsEl.addEventListener('toggle', () => {
+      const m = summary.querySelector('.summary-marker');
+      if (m) m.textContent = detailsEl.open ? 'إخفاء' : 'عرض';
+    });
     const list = document.createElement('div');
     list.className = 'compact-list';
     for (const it of remaining) {
@@ -663,7 +684,11 @@ function switchReaderTab(tab) {
 }
 
 function friendlyErrorMessage(rawMsg) {
-  const msg = String(rawMsg || '').trim();
+  const msg = String(rawMsg?.message ?? rawMsg ?? '').trim();
+  if (rawMsg?.name === 'AbortError' || rawMsg?.name === 'TimeoutError' ||
+      /operation was aborted|aborterror|timeouterror|timed?\s*out|\babort(?:ed)?\b/i.test(msg)) {
+    return 'انقطع الاتصال أو انتهت مهلة الطلب مؤقتًا. أعد المحاولة بعد لحظات.';
+  }
   if (!msg) return 'حدث خطأ غير متوقع؛ أعد المحاولة بعد لحظات.';
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
     return 'تعذّر الوصول إلى الخادم مؤقتًا. تأكّد من استمرار تشغيل الخادم والاتصال بالإنترنت ثم أعد المحاولة.';
@@ -690,7 +715,7 @@ async function readApiJson(res) {
     }
     return parsed;
   } catch {
-    return { error: `استجابة غير متوقعة من الخادم (HTTP ${res.status}): ${raw.slice(0, 120)}` };
+    return { error: `استجابة غير متوقعة من الخادم (HTTP ${res.status})` };
   }
 }
 
@@ -745,7 +770,7 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
     els.btnPrevPage.disabled = !state.reader.navigation.previous_page_id;
     els.btnNextPage.disabled = !state.reader.navigation.next_page_id;
   } catch (err) {
-    els.readerProse.textContent = `تعذّر فتح الصفحة: ${err.message}`;
+    els.readerProse.textContent = `تعذّر فتح الصفحة: ${friendlyErrorMessage(err)}`;
   } finally {
     els.readerLoading.hidden = true;
   }
@@ -756,21 +781,118 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
 // ============================================================
 function resizePromptInput() {
   els.promptInput.style.height = 'auto';
-  els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 180)}px`;
+  const nextHeight = Math.min(els.promptInput.scrollHeight, 180);
+  els.promptInput.style.height = `${nextHeight}px`;
+  els.promptInput.style.overflowY = els.promptInput.scrollHeight > 180 ? 'auto' : 'hidden';
+}
+
+async function fetchResearchJson(url, options, signal) {
+  const request = new AbortController();
+  const abortRequest = () => request.abort();
+  const timer = setTimeout(abortRequest, RESEARCH_REQUEST_TIMEOUT_MS);
+  if (signal?.aborted) abortRequest();
+  else signal?.addEventListener('abort', abortRequest, { once: true });
+  try {
+    const response = await fetch(url, { ...options, signal: request.signal });
+    const data = await readApiJson(response);
+    return { response, data: data || {} };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abortRequest);
+  }
+}
+
+function waitForResearchPoll(signal) {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, RESEARCH_POLL_INTERVAL_MS);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+async function pollResearchJob(research, statusEl) {
+  const { signal } = research.controller;
+  let failedPolls = 0;
+  while (!signal.aborted && Date.now() < research.deadline) {
+    await waitForResearchPoll(signal);
+    if (signal.aborted || Date.now() >= research.deadline) break;
+
+    let poll;
+    try {
+      poll = await fetchResearchJson(research.jobUrl, { cache: 'no-store' }, signal);
+    } catch (err) {
+      if (signal.aborted || ++failedPolls > RESEARCH_POLL_RETRIES) throw err;
+      continue;
+    }
+
+    const { response, data } = poll;
+    if (!response.ok) {
+      const transient = response.status === 408 || response.status === 429 || response.status >= 500;
+      if (transient && ++failedPolls <= RESEARCH_POLL_RETRIES) continue;
+      throw new Error(data.message || data.error || 'تعذّر متابعة البحث.');
+    }
+
+    failedPolls = 0;
+    if (typeof data.statusMessage === 'string' && data.statusMessage) {
+      statusEl.textContent = data.statusMessage;
+    }
+    if (data.status === 'running') continue;
+    if (data.status === 'done' && data.result) {
+      research.jobUrl = null;
+      return data.result;
+    }
+    if (data.status === 'error') {
+      research.jobUrl = null;
+      throw new Error(data.error || 'تعذّر إكمال البحث. أعد المحاولة بعد لحظات.');
+    }
+    throw new Error('استجابة بحث غير متوقعة من الخادم.');
+  }
+  throw new Error(RESEARCH_TIMEOUT_MESSAGE);
+}
+
+function cancelResearchJob(research) {
+  if (!research.jobUrl) return;
+  const url = research.jobUrl;
+  research.jobUrl = null;
+  fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
+}
+
+function removePendingResearch(research) {
+  research.pending.remove();
+  research.userTurn.remove();
+  if (!els.messagesStream.childElementCount) {
+    els.welcomeView.hidden = false;
+    els.messagesStream.hidden = true;
+  }
+}
+
+function cancelActiveResearch() {
+  const research = state.activeResearch;
+  if (!research) return;
+  state.activeResearch = null;
+  research.controller.abort();
+  cancelResearchJob(research);
+  removePendingResearch(research);
+  els.btnSend.disabled = false;
 }
 
 async function handleSubmit(questionText) {
   const question = questionText.trim();
-  if (!question || state.busy) return;
+  if (!question || state.activeResearch) return;
 
-  state.busy = true;
   els.btnSend.disabled = true;
   els.scopePanel.hidden = true;
   els.btnScope.setAttribute('aria-expanded', 'false');
 
   const options = getOptions();
-  const previousSessionId = state.currentSessionId;
-  const sess = ensureSession(question);
   els.welcomeView.hidden = true;
   els.messagesStream.hidden = false;
 
@@ -785,107 +907,95 @@ async function handleSubmit(questionText) {
   pending.innerHTML = `
     <div class="quiet-loading">
       <span class="quiet-rule" aria-hidden="true"></span>
-      <span class="live-status-text">يحلل السؤال ويُعدّ خطة البحث…</span>
+      <span class="live-status-text" role="status">يحلل السؤال ويُعدّ خطة البحث…</span>
+      <button type="button" class="pill-btn subtle">إلغاء البحث</button>
     </div>
   `;
   els.messagesStream.appendChild(pending);
   els.streamScroll.scrollTo({ top: els.streamScroll.scrollHeight, behavior: 'smooth' });
 
+  const research = {
+    controller: new AbortController(),
+    deadline: Date.now() + RESEARCH_TIMEOUT_MS,
+    jobUrl: null,
+    pending,
+    userTurn: uDiv,
+  };
+  state.activeResearch = research;
+  const deadlineTimer = setTimeout(() => research.controller.abort(), RESEARCH_TIMEOUT_MS);
+  const statusEl = pending.querySelector('.live-status-text');
+  pending.querySelector('button').addEventListener('click', () => {
+    cancelActiveResearch();
+    els.promptInput.focus();
+  });
+
   try {
-    const res = await fetch('/api/research/hybrid', {
+    // Let the short creation request finish so a late job ID can still be canceled.
+    const { response, data } = await fetchResearchJson(RESEARCH_JOBS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question, options }),
     });
-    if (!res.ok) {
-      const errData = await readApiJson(res);
-      if (errData.error === 'LLM_NOT_CONFIGURED') {
-        pending.remove();
-        uDiv.remove();
-        if (sess.id !== previousSessionId) {
-          state.sessions = state.sessions.filter((session) => session !== sess);
-          if (state.currentSessionId === sess.id) {
-            state.currentSessionId = previousSessionId;
-          }
-          renderHistory();
-        }
-        if (!els.messagesStream.childElementCount) {
-          els.welcomeView.hidden = false;
-          els.messagesStream.hidden = true;
-        }
-        els.promptInput.value = questionText;
-        resizePromptInput();
-        els.welcomeLlmState.textContent = LLM_REQUIRED_MESSAGE;
-        els.llmModal.hidden = false;
-        els.btnModalClose.focus();
-        return;
-      }
-      throw new Error(errData.message || errData.error || 'تعذّر بدء البحث');
+    if (response.status === 202 && typeof data.jobId === 'string' &&
+        data.jobId.length === 32 && /^[a-f0-9]{32}$/.test(data.jobId)) {
+      research.jobUrl = `${RESEARCH_JOBS_URL}/${data.jobId}`;
+    }
+    if (state.activeResearch !== research) return;
+
+    if (response.status === 400 && data.error === 'LLM_NOT_CONFIGURED') {
+      removePendingResearch(research);
+      els.promptInput.value = questionText;
+      resizePromptInput();
+      els.welcomeLlmState.textContent = LLM_REQUIRED_MESSAGE;
+      els.llmModal.hidden = false;
+      els.btnModalClose.focus();
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(data.message || data.error || 'تعذّر بدء البحث.');
     }
 
-    const statusEl = pending.querySelector('.live-status-text');
-    const toolLabelAr = {
-      shamela_find: 'يبحث في المكتبة الشاملة…',
-      shamela_find_scoped: 'يبحث داخل كتب محددة…',
-      shamela_open: 'يفتح صفحة المصدر…',
-      shamela_open_many: 'يفتح صفحات مختارة للمراجعة…',
-    };
-    let finalTurn = null;
-    const processLine = (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      let evt;
-      try {
-        evt = JSON.parse(trimmed);
-      } catch {
-        return;
+    let result;
+    if (response.status === 200 && data.status === 'done' && data.result) {
+      result = data.result;
+    } else if (research.jobUrl && data.status === 'running') {
+      if (typeof data.statusMessage === 'string' && data.statusMessage) {
+        statusEl.textContent = data.statusMessage;
       }
-      if (evt.type === 'ping') return;
-      if (evt.type === 'status' && statusEl) statusEl.textContent = evt.message;
-      if (evt.type === 'tool_start' && statusEl) statusEl.textContent = toolLabelAr[evt.name] || 'يستدعي أداة الشاملة…';
-      if (evt.type === 'done' && evt.result) finalTurn = { ...evt.result, question, options };
-      if (evt.type === 'error') throw new Error(evt.message || 'تعذّر إكمال التحليل الهجين.');
-    };
-
-    if (res.body && typeof res.body.getReader === 'function') {
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) processLine(line);
-      }
-      buf += dec.decode();
-      if (buf.trim()) {
-        for (const line of buf.split('\n')) processLine(line);
-      }
+      result = await pollResearchJob(research, statusEl);
     } else {
-      const rawAll = await res.text();
-      for (const line of rawAll.split('\n')) processLine(line);
+      throw new Error('استجابة بحث غير متوقعة من الخادم.');
+    }
+    if (state.activeResearch !== research) return;
+    if (research.controller.signal.aborted || Date.now() >= research.deadline) {
+      throw new Error(RESEARCH_TIMEOUT_MESSAGE);
     }
 
-    if (!finalTurn) {
-      throw new Error('لم يكتمل الرد من النموذج؛ أعد المحاولة بعد لحظات.');
-    }
-    sess.turns.push(finalTurn);
+    const finalTurn = { ...result, question, options };
+    const agentTurn = renderTurnElement(finalTurn).lastChild;
+    ensureSession(question).turns.push(finalTurn);
     saveSessions();
-    pending.replaceWith(renderTurnElement(finalTurn).lastChild);
+    pending.replaceWith(agentTurn);
   } catch (err) {
-    const cleanMsg = friendlyErrorMessage(err.message);
-    const errTurn = { question, error: cleanMsg };
-    sess.turns.push(errTurn);
+    if (state.activeResearch !== research) return;
+    const cleanMsg = research.controller.signal.aborted || Date.now() >= research.deadline
+      ? RESEARCH_TIMEOUT_MESSAGE
+      : friendlyErrorMessage(err);
+    ensureSession(question).turns.push({ question, error: cleanMsg });
     saveSessions();
     pending.innerHTML = `<div class="error-note">${escapeHtml(cleanMsg)}</div>`;
   } finally {
-    state.busy = false;
-    els.btnSend.disabled = false;
+    clearTimeout(deadlineTimer);
+    cancelResearchJob(research);
+    if (state.activeResearch === research) {
+      state.activeResearch = null;
+      els.btnSend.disabled = false;
+    }
   }
-  els.promptInput.value = '';
-  els.promptInput.style.height = 'auto';
+  if (els.promptInput.value === questionText) {
+    els.promptInput.value = '';
+    els.promptInput.style.height = 'auto';
+  }
 }
 
 // ============================================================
@@ -925,19 +1035,20 @@ async function initHealthAndCategories() {
 function wireEvents() {
   // Font controls
   els.btnFontDec.addEventListener('click', () => {
-    state.readSize = Math.max(15, state.readSize - 1);
+    state.readSize = Math.max(16, state.readSize - 1);
     applyPrefs();
     savePrefs();
   });
   els.btnFontInc.addEventListener('click', () => {
-    state.readSize = Math.min(26, state.readSize + 1);
+    state.readSize = Math.min(28, state.readSize + 1);
     applyPrefs();
     savePrefs();
   });
 
   // Zen mode
   els.btnZen.addEventListener('click', () => {
-    els.appShell.classList.toggle('zen-mode');
+    const active = els.appShell.classList.toggle('zen-mode');
+    els.btnZen.textContent = active ? 'عادي' : 'تركيز';
   });
 
   // Theme toggle
@@ -947,25 +1058,56 @@ function wireEvents() {
     savePrefs();
   });
 
-  // New chat / Home
+  // New chat / Home / Navigation
+  const setNavCurrent = (activeBtn) => {
+    [els.navHome, els.navExamples].forEach((b) => {
+      if (!b) return;
+      if (b === activeBtn) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+  };
   const startNew = (e) => {
     if (e) e.preventDefault();
+    cancelActiveResearch();
     state.currentSessionId = null;
     renderCurrentSession();
     renderHistory();
+    setNavCurrent(els.navHome);
+    els.streamScroll.scrollTo({ top: 0, behavior: 'smooth' });
     els.promptInput.focus();
   };
+  const toggleHistory = () => {
+    els.historyDrawer.hidden = !els.historyDrawer.hidden;
+  };
   els.btnNewChat.addEventListener('click', startNew);
+  els.footerNewChat?.addEventListener('click', startNew);
+  els.navHome?.addEventListener('click', startNew);
   $('brandHome').addEventListener('click', startNew);
+  els.btnHeroCta?.addEventListener('click', () => {
+    els.promptInput.focus();
+    els.promptInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  els.navExamples?.addEventListener('click', () => {
+    if (els.welcomeView.hidden) {
+      cancelActiveResearch();
+      state.currentSessionId = null;
+      renderCurrentSession();
+      renderHistory();
+    }
+    setNavCurrent(els.navExamples);
+    els.suggestionsSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  window.addEventListener('pagehide', cancelActiveResearch);
 
   // History drawer
-  els.btnHistory.addEventListener('click', () => {
-    els.historyDrawer.hidden = !els.historyDrawer.hidden;
-  });
+  els.btnHistory.addEventListener('click', toggleHistory);
+  els.navHistory?.addEventListener('click', toggleHistory);
+  els.footerHistory?.addEventListener('click', toggleHistory);
   els.btnCloseHistory.addEventListener('click', () => {
     els.historyDrawer.hidden = true;
   });
   els.btnClearHistory.addEventListener('click', () => {
+    cancelActiveResearch();
     state.sessions = [];
     state.currentSessionId = null;
     try {
@@ -1058,12 +1200,31 @@ function wireEvents() {
     if (e.target === els.llmModal) closeLlmModal();
   });
 
+  // About Modal
+  const openAboutModal = () => {
+    if (!els.aboutModal) return;
+    els.aboutModal.hidden = false;
+    els.btnAboutClose?.focus();
+  };
+  const closeAboutModal = () => {
+    if (!els.aboutModal) return;
+    els.aboutModal.hidden = true;
+  };
+  els.navAbout?.addEventListener('click', openAboutModal);
+  els.footerAbout?.addEventListener('click', openAboutModal);
+  els.btnAboutClose?.addEventListener('click', closeAboutModal);
+  els.aboutModal?.addEventListener('click', (e) => {
+    if (e.target === els.aboutModal) closeAboutModal();
+  });
+
   // Keyboard Escape closes panels quietly
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!els.llmModal.hidden) closeLlmModal();
+      else if (els.aboutModal && !els.aboutModal.hidden) closeAboutModal();
       else if (!els.scopePanel.hidden) { els.scopePanel.hidden = true; els.btnScope.setAttribute('aria-expanded', 'false'); }
       else if (!els.readerDrawer.hidden) els.readerDrawer.hidden = true;
+      else if (!els.historyDrawer.hidden) els.historyDrawer.hidden = true;
     }
   });
 }

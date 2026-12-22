@@ -2,6 +2,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,12 +60,52 @@ function checkDailyHybridBudget() {
 }
 
 function sanitizeErrorText(msg, secretToRedact = '') {
-  let out = String(msg || 'حدث خطأ غير متوقع').slice(0, 300);
+  let out = String(msg || 'حدث خطأ غير متوقع');
   if (secretToRedact) {
     out = out.split(secretToRedact).join('[REDACTED]');
   }
-  out = out.replace(/sk-[A-Za-z0-9_-]{8,}/g, '[REDACTED]');
-  return out;
+  return out.replace(/sk-[A-Za-z0-9_-]{8,}/g, '[REDACTED]').slice(0, 300);
+}
+
+function normalizeUpstreamError(err, secretToRedact = '') {
+  const message = typeof err === 'string' ? err : err?.message;
+  const interrupted = err?.name === 'AbortError' || err?.name === 'TimeoutError'
+    || /operation was aborted|timed?\s*out/i.test(String(message || ''))
+    || /^UND_ERR_(?:CONNECT|HEADERS|BODY)_TIMEOUT$/.test(err?.cause?.code || '');
+  const error = new Error(interrupted
+    ? 'انقطع الاتصال أو انتهت مهلة الطلب مؤقتًا. أعد المحاولة بعد لحظات.'
+    : sanitizeErrorText(message, secretToRedact));
+  if (interrupted) error.status = 504;
+  else if (Number.isInteger(err?.status) && err.status >= 400 && err.status <= 599) error.status = err.status;
+  if (typeof err?.code === 'string' || typeof err?.code === 'number') error.code = err.code;
+  if (Number.isFinite(err?.retryAfterMs)) error.retryAfterMs = err.retryAfterMs;
+  return error;
+}
+
+async function withUpstreamTimeout(signal, timeoutMs, request) {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException('انتهت مهلة الطلب.', 'TimeoutError')), timeoutMs);
+  try {
+    const result = await request(controller.signal);
+    controller.signal.throwIfAborted();
+    return result;
+  } catch (err) {
+    throw controller.signal.aborted ? controller.signal.reason : err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+async function waitForUpstreamRetry(ms, signal) {
+  try {
+    await delay(ms, undefined, { signal });
+  } catch (err) {
+    throw normalizeUpstreamError(signal?.aborted ? signal.reason : err);
+  }
 }
 
 // Official Shamela MCP categories (verified directly from mcp.shamela.ws schema v8.1.0)
@@ -157,51 +198,49 @@ function checkRateLimit(ip, maxPerMin = 40) {
 let cachedServerInfo = null;
 let rpcIdCounter = 10;
 
-async function callShamelaMcpRaw(payload, { retryOnce = true, timeoutMs = 25_000 } = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+async function callShamelaMcpRaw(payload, { retryOnce = true, timeoutMs = 25_000, signal } = {}) {
   try {
-    const res = await fetch(SHAMELA_MCP_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json, text/event-stream',
-        'User-Agent': 'BaitAlHikamh/0.2 (read-only research proxy)',
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    if ((res.status === 429 || res.status >= 500) && retryOnce) {
-      const retryAfterSec = Math.min(Number(res.headers.get('retry-after') || '1') || 1, 3);
-      await new Promise((r) => setTimeout(r, retryAfterSec * 1000));
-      return callShamelaMcpRaw(payload, { retryOnce: false, timeoutMs });
-    }
-
-    const contentType = res.headers.get('content-type') || '';
-    const text = await res.text();
-    if (!res.ok) {
-      throw Object.assign(new Error(`تعذّر الاتصال بخادم الشاملة (${res.status})`), {
-        status: res.status,
-        detail: text.slice(0, 400),
+    return await withUpstreamTimeout(signal, timeoutMs, async (requestSignal) => {
+      const res = await fetch(SHAMELA_MCP_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/event-stream',
+          'User-Agent': 'BaitAlHikamh/0.2 (read-only research proxy)',
+        },
+        body: JSON.stringify(payload),
+        signal: requestSignal,
       });
-    }
+      if (!res.ok) {
+        await res.body?.cancel();
+        const err = new Error(`تعذّر الاتصال بخادم الشاملة (${res.status})`);
+        err.status = res.status;
+        if (res.status === 429 || res.status >= 500) {
+          const retrySec = Number(res.headers.get('retry-after')) || 1;
+          err.retryAfterMs = Math.min(Math.max(0, retrySec), 3) * 1000;
+        }
+        throw err;
+      }
 
-    // Handle SSE-wrapped JSON-RPC if upstream ever streams
-    if (contentType.includes('text/event-stream')) {
-      const dataLines = text
-        .split(/\r?\n/)
-        .filter((l) => l.startsWith('data:'))
-        .map((l) => l.slice(5).trim())
-        .filter(Boolean);
-      const last = dataLines[dataLines.length - 1];
-      if (!last) throw new Error('استجابة بثّ فارغة من خادم الشاملة');
-      return JSON.parse(last);
+      const text = await res.text();
+      if (res.headers.get('content-type')?.includes('text/event-stream')) {
+        const last = text.split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trim())
+          .filter(Boolean).at(-1);
+        if (!last) throw Object.assign(new Error('استجابة بثّ فارغة من خادم الشاملة.'), { status: 502 });
+        return JSON.parse(last);
+      }
+      return JSON.parse(text);
+    });
+  } catch (err) {
+    if (!signal?.aborted && retryOnce && Number.isFinite(err?.retryAfterMs)) {
+      await waitForUpstreamRetry(err.retryAfterMs, signal);
+      return callShamelaMcpRaw(payload, { retryOnce: false, timeoutMs, signal });
     }
-
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timer);
+    const error = normalizeUpstreamError(err);
+    if (error.status || signal?.aborted) throw error;
+    throw Object.assign(new Error('تعذّر الاتصال بخادم المكتبة الشاملة مؤقتًا. أعد المحاولة بعد لحظات.'), { status: 502 });
   }
 }
 
@@ -231,7 +270,7 @@ function parseMcpToolError(rawText) {
           message: 'بلغنا حدّ الطلبات المؤقت على خادم المكتبة الشاملة؛ انتظر قليلًا ثم أعد المحاولة.',
         };
       }
-      if (errCode.includes('timeout') || /timed?\s*out/i.test(String(parsed.message || ''))) {
+      if (errCode.includes('timeout') || normalizeUpstreamError(parsed.message).status === 504) {
         return {
           code: 'timeout',
           status: 504,
@@ -243,17 +282,22 @@ function parseMcpToolError(rawText) {
       // Fall through to generic message below
     }
   }
+  const error = normalizeUpstreamError(text);
+  if (error.status === 504) {
+    return { code: 'timeout', status: 504, retryAfterSec: 0, message: error.message };
+  }
   return {
     code: 'mcp_error',
     status: 422,
     retryAfterSec: 0,
     message: text.startsWith('{')
       ? 'تعذّر إتمام الطلب في خادم المكتبة الشاملة حاليًا؛ أعد المحاولة بعد قليل.'
-      : sanitizeErrorText(text),
+      : error.message,
   };
 }
 
-async function callShamelaTool(toolName, args, { retryCount = 0 } = {}) {
+async function callShamelaTool(toolName, args, { retryCount = 0, signal } = {}) {
+  if (signal?.aborted) throw normalizeUpstreamError(signal.reason);
   if (!ALLOWED_MCP_TOOLS.has(toolName)) {
     throw Object.assign(new Error(`الأداة غير مسموحة في وضع القراءة فقط: ${toolName}`), { status: 403 });
   }
@@ -264,26 +308,15 @@ async function callShamelaTool(toolName, args, { retryCount = 0 } = {}) {
   }
 
   const started = Date.now();
-  let response;
-  try {
-    response = await callShamelaMcpRaw({
-      jsonrpc: '2.0',
-      id: ++rpcIdCounter,
-      method: 'tools/call',
-      params: {
-        name: toolName,
-        arguments: args,
-      },
-    });
-  } catch (err) {
-    if (err.name === 'AbortError' || err.name === 'TimeoutError') {
-      throw Object.assign(new Error('انتهت مهلة انتظار خادم المكتبة الشاملة؛ أعد المحاولة بعد لحظات.'), { status: 504 });
-    }
-    if (!err.status) {
-      throw Object.assign(new Error('تعذّر الاتصال بخادم المكتبة الشاملة مؤقتًا؛ تحقّق من الاتصال ثم أعد المحاولة.'), { status: 502 });
-    }
-    throw err;
-  }
+  const response = await callShamelaMcpRaw({
+    jsonrpc: '2.0',
+    id: ++rpcIdCounter,
+    method: 'tools/call',
+    params: {
+      name: toolName,
+      arguments: args,
+    },
+  }, { signal });
   const latencyMs = Date.now() - started;
 
   if (response.error) {
@@ -300,8 +333,8 @@ async function callShamelaTool(toolName, args, { retryCount = 0 } = {}) {
   if (isError) {
     const parsed = parseMcpToolError(fallbackText);
     if (parsed.code === 'busy' && retryCount < 1) {
-      await new Promise((r) => setTimeout(r, Math.min(parsed.retryAfterSec, 5) * 1000));
-      return callShamelaTool(toolName, args, { retryCount: retryCount + 1 });
+      await waitForUpstreamRetry(Math.min(parsed.retryAfterSec, 5) * 1000, signal);
+      return callShamelaTool(toolName, args, { retryCount: retryCount + 1, signal });
     }
     throw Object.assign(new Error(parsed.message), {
       status: parsed.status,
@@ -313,6 +346,49 @@ async function callShamelaTool(toolName, args, { retryCount = 0 } = {}) {
   const ttl = toolName.startsWith('shamela_open') ? 10 * 60_000 : 2 * 60_000;
   cacheSet(cacheKey, result, ttl);
   return { data: result, cached: false, latencyMs };
+}
+
+const TOOLS_CACHE_KEY = 'mcp:tools_list';
+const TOOLS_STALE_TTL_MS = 24 * 60 * 60_000;
+let lastKnownTools = null;
+let toolsRefresh = null;
+let nextToolsRefreshAt = 0;
+
+async function refreshMcpTools(signal) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const list = await callShamelaMcpRaw({
+        jsonrpc: '2.0', id: ++rpcIdCounter, method: 'tools/list', params: {},
+      }, { retryOnce: false, timeoutMs: 8_000, signal });
+      const tools = Array.isArray(list?.result?.tools)
+        ? list.result.tools.filter((tool) => ALLOWED_MCP_TOOLS.has(tool?.name))
+        : [];
+      if (!tools.length) {
+        throw Object.assign(new Error('تعذّر جلب قائمة أدوات القراءة من المكتبة الشاملة مؤقتًا.'), { status: 502 });
+      }
+      lastKnownTools = { tools, fetchedAt: Date.now() };
+      cacheSet(TOOLS_CACHE_KEY, tools, 30 * 60_000);
+      return tools;
+    } catch (err) {
+      if (attempt || signal?.aborted || !(err.status === 429 || err.status >= 500)) throw err;
+      await waitForUpstreamRetry(err.retryAfterMs ?? 500, signal);
+    }
+  }
+}
+
+async function getMcpTools(signal) {
+  if (signal?.aborted) throw normalizeUpstreamError(signal.reason);
+  const cached = cacheGet(TOOLS_CACHE_KEY);
+  if (cached) return cached;
+  const now = Date.now();
+  if (!lastKnownTools || now - lastKnownTools.fetchedAt >= TOOLS_STALE_TTL_MS) {
+    return refreshMcpTools(signal);
+  }
+  if (!toolsRefresh && now >= nextToolsRefreshAt) {
+    nextToolsRefreshAt = now + 30_000;
+    toolsRefresh = refreshMcpTools().catch(() => {}).finally(() => { toolsRefresh = null; });
+  }
+  return lastKnownTools.tools;
 }
 
 // ============================================================
@@ -667,7 +743,32 @@ function isAllowedLlmBaseUrl(urlStr) {
   }
 }
 
-async function callOpenAiCompatible({ provider, baseUrl, apiKey, model, messages, tools, toolChoice = 'auto' }) {
+async function fetchLlmJson(url, init, { apiKey, providerLabel, signal, timeoutMs }) {
+  try {
+    return await withUpstreamTimeout(signal, timeoutMs, async (requestSignal) => {
+      const res = await fetch(url, { ...init, signal: requestSignal });
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = {};
+      }
+      if (!res.ok) {
+        throw Object.assign(new Error(data?.error?.message || `خطأ من ${providerLabel} (${res.status})`), {
+          status: res.status,
+        });
+      }
+      return data;
+    });
+  } catch (err) {
+    const error = normalizeUpstreamError(err, apiKey);
+    if (error.status || signal?.aborted) throw error;
+    throw Object.assign(new Error('تعذّر الاتصال بمزوّد الذكاء الاصطناعي مؤقتًا. أعد المحاولة بعد لحظات.'), { status: 502 });
+  }
+}
+
+async function callOpenAiCompatible({ provider, baseUrl, apiKey, model, messages, tools, toolChoice = 'auto', signal }) {
   if (!isAllowedLlmBaseUrl(baseUrl)) {
     throw new Error('رابط مزوّد LLM يجب أن يستخدم HTTPS (أو localhost للتشغيل المحلي).');
   }
@@ -680,28 +781,15 @@ async function callOpenAiCompatible({ provider, baseUrl, apiKey, model, messages
   if (provider !== 'deepseek') {
     payload.temperature = 0.2;
   }
-  let res;
-  try {
-    res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(75_000),
-    });
-  } catch (err) {
-    if (err.name === 'AbortError' || err.name === 'TimeoutError') {
-      throw new Error('انتهت مهلة انتظار نموذج الذكاء الاصطناعي؛ أعد المحاولة بعد لحظات أو اختصر السؤال.');
-    }
-    throw new Error('تعذّر الاتصال بمزوّد الذكاء الاصطناعي مؤقتًا؛ تحقّق من الاتصال وأعد المحاولة.');
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(sanitizeErrorText(data.error?.message || `خطأ من مزوّد LLM (${res.status})`, apiKey));
-  }
-  const msg = data.choices?.[0]?.message || {};
+  const data = await fetchLlmJson(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(payload),
+  }, { apiKey, providerLabel: 'مزوّد LLM', signal, timeoutMs: 75_000 });
+  const msg = data?.choices?.[0]?.message || {};
   return {
     content: msg.content || '',
     toolCalls: (msg.tool_calls || []).map((tc) => ({
@@ -763,7 +851,8 @@ function compactToolResultForLlm(toolName, struct) {
   return `<shamela_source_data>${JSON.stringify(body)}</shamela_source_data>`;
 }
 
-async function runHybridAgent({ question, options, onEvent }) {
+async function runHybridAgent({ question, options, onEvent, signal }) {
+  if (signal?.aborted) throw normalizeUpstreamError(signal.reason);
   const llm = getLlmConfig();
   if (!llm.configured) {
     const err = new Error('لم يُضبط مفتاح LLM API على الخادم. أضف مفتاح مزوّد الذكاء الاصطناعي في إعدادات الخادم لتفعيل البحث.');
@@ -771,23 +860,6 @@ async function runHybridAgent({ question, options, onEvent }) {
     err.status = 400;
     throw err;
   }
-
-  // Build tools list cleanly from cached or live MCP tools/list
-  let mcpTools = cacheGet('mcp:tools_list');
-  if (!mcpTools) {
-    const listResp = await callShamelaMcpRaw({ jsonrpc: '2.0', id: ++rpcIdCounter, method: 'tools/list', params: {} });
-    mcpTools = (listResp.result?.tools || []).filter((t) => ALLOWED_MCP_TOOLS.has(t.name));
-    cacheSet('mcp:tools_list', mcpTools, 30 * 60_000);
-  }
-
-  const openAiTools = mcpTools.map((t) => ({
-    type: 'function',
-    function: {
-      name: t.name,
-      description: t.description,
-      parameters: t.inputSchema,
-    },
-  }));
 
   const scopeNote = [];
   if (options.category_ids?.length) scopeNote.push(`قيّد التصنيف بالمعرفات: ${options.category_ids.join(', ')}`);
@@ -828,6 +900,11 @@ async function runHybridAgent({ question, options, onEvent }) {
   };
 
   if (llm.provider === 'deepseek' || llm.provider === 'openai' || llm.provider === 'compatible') {
+    const mcpTools = await getMcpTools(signal);
+    const openAiTools = mcpTools.map((tool) => ({
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+    }));
     const endpointBase = llm.baseUrl || (llm.provider === 'deepseek' ? 'https://api.deepseek.com' : 'https://api.openai.com/v1');
     const maxSteps = 5;
     for (let step = 0; step < maxSteps; step++) {
@@ -855,6 +932,7 @@ async function runHybridAgent({ question, options, onEvent }) {
         messages,
         tools: openAiTools,
         toolChoice: isFinalSynthesis ? 'none' : 'auto',
+        signal,
       });
 
       if (!reply.toolCalls.length || isFinalSynthesis) {
@@ -884,7 +962,7 @@ async function runHybridAgent({ question, options, onEvent }) {
       for (const tc of reply.toolCalls) {
         onEvent({ type: 'tool_start', name: tc.name, args: tc.arguments });
         try {
-          const { data, cached, latencyMs } = await callShamelaTool(tc.name, tc.arguments);
+          const { data, cached, latencyMs } = await callShamelaTool(tc.name, tc.arguments, { signal });
           const struct = data.structured;
           const summary = { count: 0, opened: 0 };
           if (struct) {
@@ -943,12 +1021,14 @@ async function runHybridAgent({ question, options, onEvent }) {
             content: compactToolResultForLlm(tc.name, struct),
           });
         } catch (err) {
-          toolTrail.push({ name: tc.name, args: tc.arguments, ok: false, error: err.message });
-          onEvent({ type: 'tool_end', name: tc.name, ok: false, error: err.message });
+          if (signal?.aborted) throw normalizeUpstreamError(signal.reason, llm.apiKey);
+          const { message } = normalizeUpstreamError(err, llm.apiKey);
+          toolTrail.push({ name: tc.name, args: tc.arguments, ok: false, error: message });
+          onEvent({ type: 'tool_end', name: tc.name, ok: false, error: message });
           messages.push({
             role: 'tool',
             tool_call_id: tc.id,
-            content: JSON.stringify({ error: err.message }),
+            content: JSON.stringify({ error: message }),
           });
         }
       }
@@ -959,6 +1039,7 @@ async function runHybridAgent({ question, options, onEvent }) {
   // Gemini & Anthropic adapter stubs clearly routed via standard REST
   if (llm.provider === 'gemini') {
     const plan = classifyAndPlanQuery(question, options);
+    onEvent({ type: 'tool_start', name: 'shamela_find' });
     const { data, cached, latencyMs } = await callShamelaTool('shamela_find', {
       keywords: plan.keywords,
       difficulty: plan.difficulty,
@@ -966,14 +1047,15 @@ async function runHybridAgent({ question, options, onEvent }) {
       ...(plan.category_ids.length ? { category_ids: plan.category_ids } : {}),
       ...(plan.author_queries.length ? { author_queries: plan.author_queries } : {}),
       ...(plan.book_queries.length ? { book_queries: plan.book_queries } : {}),
-    });
+    }, { signal });
     const norm = normalizeFindResponse(data.structured);
     for (const s of norm.evidenceSources) if (s.citation?.url) verifiedUrls.add(s.citation.url);
     for (const l of norm.layers) for (const it of l.items) if (it.citation?.url) verifiedUrls.add(it.citation.url);
     toolTrail.push({ name: 'shamela_find', args: { keywords: plan.keywords, difficulty: plan.difficulty, field: plan.field }, cached, latencyMs, ok: true, summary: { count: norm.totalHits, opened: norm.evidenceSources.length } });
     const contextText = `<shamela_source_data>\n${norm.evidenceSources.slice(0, 6).map((s) => `${s.citation?.markdown || ''}\n${s.text.slice(0, 2500)}`).join('\n\n---\n\n')}\n</shamela_source_data>`;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(llm.model)}:generateContent?key=${encodeURIComponent(llm.apiKey)}`;
-    const res = await fetch(url, {
+    onEvent({ type: 'status', message: 'يصوغ الإجابة الهادئة ويوثّق الإحالات…' });
+    const gData = await fetchLlmJson(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -981,11 +1063,8 @@ async function runHybridAgent({ question, options, onEvent }) {
         contents: [{ role: 'user', parts: [{ text: `السؤال: ${question}\n\nالنصوص المسترجعة من المكتبة الشاملة:\n${contextText}` }] }],
         generationConfig: { temperature: 0.2 },
       }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    const gData = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(sanitizeErrorText(gData.error?.message || `خطأ من Gemini (${res.status})`, llm.apiKey));
-    const answer = gData.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+    }, { apiKey: llm.apiKey, providerLabel: 'Gemini', signal, timeoutMs: 60_000 });
+    const answer = gData?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
     return {
       mode: 'hybrid',
       provider: 'gemini',
@@ -1000,6 +1079,7 @@ async function runHybridAgent({ question, options, onEvent }) {
 
   if (llm.provider === 'anthropic') {
     const plan = classifyAndPlanQuery(question, options);
+    onEvent({ type: 'tool_start', name: 'shamela_find' });
     const { data, cached, latencyMs } = await callShamelaTool('shamela_find', {
       keywords: plan.keywords,
       difficulty: plan.difficulty,
@@ -1007,13 +1087,14 @@ async function runHybridAgent({ question, options, onEvent }) {
       ...(plan.category_ids.length ? { category_ids: plan.category_ids } : {}),
       ...(plan.author_queries.length ? { author_queries: plan.author_queries } : {}),
       ...(plan.book_queries.length ? { book_queries: plan.book_queries } : {}),
-    });
+    }, { signal });
     const norm = normalizeFindResponse(data.structured);
     for (const s of norm.evidenceSources) if (s.citation?.url) verifiedUrls.add(s.citation.url);
     for (const l of norm.layers) for (const it of l.items) if (it.citation?.url) verifiedUrls.add(it.citation.url);
     toolTrail.push({ name: 'shamela_find', args: { keywords: plan.keywords, difficulty: plan.difficulty, field: plan.field }, cached, latencyMs, ok: true, summary: { count: norm.totalHits, opened: norm.evidenceSources.length } });
     const contextText = `<shamela_source_data>\n${norm.evidenceSources.slice(0, 6).map((s) => `${s.citation?.markdown || ''}\n${s.text.slice(0, 2500)}`).join('\n\n---\n\n')}\n</shamela_source_data>`;
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    onEvent({ type: 'status', message: 'يصوغ الإجابة الهادئة ويوثّق الإحالات…' });
+    const aData = await fetchLlmJson('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1027,11 +1108,8 @@ async function runHybridAgent({ question, options, onEvent }) {
         temperature: 0.2,
         messages: [{ role: 'user', content: `السؤال: ${question}\n\nالنصوص المسترجعة من المكتبة الشاملة:\n${contextText}` }],
       }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    const aData = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(sanitizeErrorText(aData.error?.message || `خطأ من Anthropic (${res.status})`, llm.apiKey));
-    const answer = (aData.content || []).map((b) => b.text || '').join('');
+    }, { apiKey: llm.apiKey, providerLabel: 'Anthropic', signal, timeoutMs: 60_000 });
+    const answer = (aData?.content || []).map((b) => b.text || '').join('');
     return {
       mode: 'hybrid',
       provider: 'anthropic',
@@ -1079,6 +1157,87 @@ const SECURITY_HEADERS = {
     "form-action 'self'",
   ].join('; '),
 };
+
+const RESEARCH_STREAM_HEADERS = {
+  ...SECURITY_HEADERS,
+  'Content-Type': 'application/x-ndjson; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Accel-Buffering': 'no',
+};
+const RESEARCH_JOBS_PATH = '/api/research/jobs';
+const RESEARCH_START_MESSAGE = 'يحلل السؤال ويُعدّ خطة البحث…';
+const JOB_TOOL_MESSAGES = new Map([
+  ['shamela_find', 'يبحث في المكتبة الشاملة…'],
+  ['shamela_find_scoped', 'يبحث داخل كتب محددة…'],
+  ['shamela_open', 'يفتح صفحة المصدر…'],
+  ['shamela_open_many', 'يفتح صفحات مختارة للمراجعة…'],
+]);
+const JOB_CAPACITY = 50;
+const JOB_TTL_MS = 10 * 60_000;
+const JOB_TIMEOUT_MS = 110_000;
+const researchJobs = new Map();
+
+function finishResearchJob(job, { result = null, error = null }) {
+  if (job.status !== 'running') return;
+  clearTimeout(job.timeout);
+  job.timeout = null;
+  job.status = error ? 'error' : 'done';
+  job.statusMessage = error || 'اكتمل البحث.';
+  job.updatedAt = Date.now();
+  job.result = result;
+  job.error = error;
+}
+
+function cancelResearchJob(job, message) {
+  if (job.status !== 'running') return;
+  finishResearchJob(job, { error: message });
+  job.controller.abort();
+}
+
+function pruneResearchJobs(now = Date.now()) {
+  for (const [id, job] of researchJobs) {
+    if (now - job.updatedAt < JOB_TTL_MS) continue;
+    cancelResearchJob(job, 'انتهت صلاحية طلب البحث.');
+    researchJobs.delete(id);
+  }
+}
+
+setInterval(pruneResearchJobs, 60_000).unref();
+
+function sendResearchJob(res, jobId, job) {
+  const end = job.status === 'running' ? Date.now() : job.updatedAt;
+  sendJson(res, 200, {
+    jobId,
+    status: job.status,
+    statusMessage: job.statusMessage,
+    elapsedMs: end - job.startedAt,
+    ...(job.result ? { result: job.result } : {}),
+    ...(job.error ? { error: job.error } : {}),
+  });
+}
+
+async function runResearchJob(job, question, options, apiKey) {
+  if (job.status !== 'running') return;
+  try {
+    const result = await runHybridAgent({
+      question,
+      options,
+      signal: job.controller.signal,
+      onEvent(evt) {
+        if (job.status !== 'running') return;
+        if (evt.type === 'status') {
+          job.statusMessage = evt.message;
+        } else if (evt.type === 'tool_start') {
+          job.statusMessage = JOB_TOOL_MESSAGES.get(evt.name) || 'يستدعي أداة الشاملة…';
+        }
+        job.updatedAt = Date.now();
+      },
+    });
+    finishResearchJob(job, { result: { ...result, totalLatencyMs: Date.now() - job.startedAt } });
+  } catch (err) {
+    finishResearchJob(job, { error: normalizeUpstreamError(err, apiKey).message });
+  }
+}
 
 function sendJson(res, status, body) {
   res.writeHead(status, {
@@ -1167,8 +1326,10 @@ const server = http.createServer(async (req, res) => {
     : (req.socket.remoteAddress || 'local');
 
   try {
-    // Reject cross-origin state/API POST requests (prevents CSRF / wallet drain)
-    if (pathname.startsWith('/api/') && req.method === 'POST') {
+    const isJobRequest = pathname.startsWith(RESEARCH_JOBS_PATH + '/')
+      && (req.method === 'GET' || req.method === 'DELETE');
+    // Keep API mutations and job status behind the same Origin and access-token checks.
+    if ((pathname.startsWith('/api/') && req.method === 'POST') || isJobRequest) {
       if (!isSameOriginAllowed(req)) {
         return sendJson(res, 403, { error: 'الطلب مرفوض لعدم مطابقة النطاق الأصلي (Origin).' });
       }
@@ -1201,7 +1362,7 @@ const server = http.createServer(async (req, res) => {
         } catch (err) {
           return sendJson(res, 200, {
             ok: true,
-            shamela: { ok: false, url: SHAMELA_MCP_URL, error: sanitizeErrorText(err.message) },
+            shamela: { ok: false, url: SHAMELA_MCP_URL, error: normalizeUpstreamError(err).message },
             llm: { configured: llm.configured, provider: llm.provider, model: llm.model },
             cacheEntries: cache.size,
           });
@@ -1228,7 +1389,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 429, { error: 'تجاوزت الحد المؤقت للطلبات، انتظر قليلًا ثم أعد المحاولة.' });
       }
       const body = await readJsonBody(req, 32_000);
-      if (body.jsonrpc !== '2.0') {
+      if (body?.jsonrpc !== '2.0') {
         return sendJson(res, 400, { error: 'بنية JSON-RPC غير صالحة.' });
       }
       const allowedMethods = new Set(['initialize', 'tools/list', 'tools/call', 'ping']);
@@ -1238,50 +1399,72 @@ const server = http.createServer(async (req, res) => {
       if (body.method === 'tools/call' && !ALLOWED_MCP_TOOLS.has(body.params?.name)) {
         return sendJson(res, 403, { error: `الأداة غير مسموحة: ${String(body.params?.name || '').slice(0, 60)}` });
       }
-      const upstream = await callShamelaMcpRaw({
-        jsonrpc: '2.0',
-        id: body.id ?? 1,
-        method: body.method,
-        ...(body.params !== undefined ? { params: body.params } : {}),
-      });
-      return sendJson(res, 200, upstream);
+      const controller = new AbortController();
+      const onClose = () => {
+        if (!res.writableEnded) controller.abort();
+      };
+      res.once('close', onClose);
+      try {
+        const upstream = await callShamelaMcpRaw({
+          jsonrpc: '2.0',
+          id: body.id ?? 1,
+          method: body.method,
+          ...(body.params !== undefined ? { params: body.params } : {}),
+        }, { signal: controller.signal });
+        if (res.destroyed) return;
+        if (typeof upstream?.error?.message === 'string') {
+          upstream.error.message = normalizeUpstreamError(upstream.error.message).message;
+        }
+        return sendJson(res, 200, upstream);
+      } finally {
+        res.off('close', onClose);
+      }
     }
 
-    // 4. Hybrid Research (LLM API Key, Provider-Agnostic, Streaming NDJSON)
-    if (pathname === '/api/research/hybrid' && req.method === 'POST') {
+    if (isJobRequest) {
+      const jobId = pathname.slice(RESEARCH_JOBS_PATH.length + 1);
+      if (!/^[a-f0-9]{32}$/.test(jobId)) {
+        return sendJson(res, 400, { error: 'معرّف طلب البحث غير صالح.' });
+      }
+      pruneResearchJobs();
+      const job = researchJobs.get(jobId);
+      if (!job) return sendJson(res, 404, { error: 'طلب البحث غير موجود أو انتهت صلاحيته.' });
+      if (req.method === 'DELETE') cancelResearchJob(job, 'أُلغي طلب البحث.');
+      return sendResearchJob(res, jobId, job);
+    }
+
+    // 4. Hybrid research via short JSON jobs or the existing NDJSON stream
+    if (req.method === 'POST' && (pathname === '/api/research/hybrid' || pathname === RESEARCH_JOBS_PATH)) {
+      const useJob = pathname === RESEARCH_JOBS_PATH;
       if (!checkRateLimit(`hybrid:${clientIp}`, 10)) {
         return sendJson(res, 429, { error: 'تمهل قليلًا لحماية حصة الذكاء الاصطناعي، ثم أعد المحاولة.' });
       }
-      const { question, options = {} } = await readJsonBody(req, 24_000);
-      if (!question || typeof question !== 'string' || !question.trim()) {
+      const body = await readJsonBody(req, 24_000);
+      const question = typeof body?.question === 'string' ? body.question.trim() : '';
+      const { options = {} } = body || {};
+      if (!question) {
         return sendJson(res, 400, { error: 'الرجاء كتابة سؤال أو عبارة للبحث.' });
       }
-      if (question.trim().length > MAX_QUESTION_CHARS) {
+      if (question.length > MAX_QUESTION_CHARS) {
         return sendJson(res, 400, { error: `السؤال أطول من الحد المسموح (${MAX_QUESTION_CHARS} حرف).` });
       }
 
       const greetingReply = getSmallTalkReply(question);
       if (greetingReply) {
-        res.writeHead(200, {
-          ...SECURITY_HEADERS,
-          'Content-Type': 'application/x-ndjson; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'X-Accel-Buffering': 'no',
-        });
-        res.end(`${JSON.stringify({
-          type: 'done',
-          result: {
-            mode: 'greeting',
-            question: question.trim(),
-            reply: greetingReply,
-            totalLatencyMs: 0,
-            toolTrail: [],
-            evidenceSources: [],
-            layers: [],
-            totalHits: 0,
-            verification: { allVerified: true, verifiedCount: 0, unverifiedCount: 0 },
-          },
-        })}\n`);
+        const result = {
+          mode: 'greeting',
+          question,
+          reply: greetingReply,
+          totalLatencyMs: 0,
+          toolTrail: [],
+          evidenceSources: [],
+          layers: [],
+          totalHits: 0,
+          verification: { allVerified: true, verifiedCount: 0, unverifiedCount: 0 },
+        };
+        if (useJob) return sendJson(res, 200, { status: 'done', result });
+        res.writeHead(200, RESEARCH_STREAM_HEADERS);
+        res.end(`${JSON.stringify({ type: 'done', result })}\n`);
         return;
       }
 
@@ -1292,6 +1475,21 @@ const server = http.createServer(async (req, res) => {
           message: 'لم يُضبط مفتاح LLM API على الخادم. أضف مفتاح مزوّد الذكاء الاصطناعي في إعدادات الخادم لتفعيل البحث.',
           provider: llm.provider,
         });
+      }
+
+      let oldestCompleted;
+      if (useJob) {
+        pruneResearchJobs();
+        if (researchJobs.size >= JOB_CAPACITY) {
+          for (const entry of researchJobs) {
+            const [, job] = entry;
+            if (job.status === 'running') continue;
+            if (!oldestCompleted || job.updatedAt < oldestCompleted[1].updatedAt) oldestCompleted = entry;
+          }
+          if (!oldestCompleted) {
+            return sendJson(res, 503, { error: 'الخادم مشغول بطلبات البحث الآن. حاول بعد لحظات.' });
+          }
+        }
       }
 
       if (!checkDailyHybridBudget()) {
@@ -1306,40 +1504,72 @@ const server = http.createServer(async (req, res) => {
         book_query: typeof options.book_query === 'string' ? options.book_query.slice(0, 200) : '',
       } : {};
 
-      res.writeHead(200, {
-        ...SECURITY_HEADERS,
-        'Content-Type': 'application/x-ndjson; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'X-Accel-Buffering': 'no',
-      });
+      if (useJob) {
+        if (oldestCompleted) researchJobs.delete(oldestCompleted[0]);
+        const jobId = crypto.randomBytes(16).toString('hex');
+        const startedAt = Date.now();
+        const job = {
+          status: 'running',
+          statusMessage: RESEARCH_START_MESSAGE,
+          startedAt,
+          updatedAt: startedAt,
+          result: null,
+          error: null,
+          controller: new AbortController(),
+        };
+        job.timeout = setTimeout(() => {
+          cancelResearchJob(job, 'انتهت مهلة البحث. أعد المحاولة بعد لحظات.');
+        }, JOB_TIMEOUT_MS).unref();
+        researchJobs.set(jobId, job);
+        sendJson(res, 202, { jobId, status: job.status, statusMessage: job.statusMessage });
+        setImmediate(() => void runResearchJob(job, question, safeOptions, llm.apiKey));
+        return;
+      }
+
+      const t0 = Date.now();
+      const controller = new AbortController();
+      const onClose = () => {
+        if (res.writableEnded) return;
+        controller.abort();
+        console.log(`[hybrid] client_closed ${Date.now() - t0}ms`);
+      };
+      res.once('close', onClose);
+      console.log('[hybrid] start');
+      res.writeHead(200, RESEARCH_STREAM_HEADERS);
       res.flushHeaders?.();
 
-      let closed = false;
       const writeEvent = (evt) => {
-        if (!closed && !res.writableEnded && !res.destroyed) {
+        if (!controller.signal.aborted && !res.writableEnded && !res.destroyed) {
           res.write(`${JSON.stringify(evt)}\n`);
         }
       };
-      res.on('close', () => { closed = true; });
 
       // Periodic heartbeat keeps reverse proxies and preview tunnels open during LLM thinking
       const heartbeat = setInterval(() => writeEvent({ type: 'ping' }), 3_500);
-      writeEvent({ type: 'status', message: 'يحلل السؤال ويُعدّ خطة البحث…' });
+      writeEvent({ type: 'status', message: RESEARCH_START_MESSAGE });
 
-      const t0 = Date.now();
       try {
         const result = await runHybridAgent({
-          question: question.trim(),
+          question,
           options: safeOptions,
           onEvent: writeEvent,
+          signal: controller.signal,
         });
-        writeEvent({ type: 'done', result: { ...result, totalLatencyMs: Date.now() - t0 } });
+        if (!controller.signal.aborted) {
+          const totalLatencyMs = Date.now() - t0;
+          writeEvent({ type: 'done', result: { ...result, totalLatencyMs } });
+          console.log(`[hybrid] done ${totalLatencyMs}ms`);
+        }
       } catch (err) {
-        const safeMsg = sanitizeErrorText(err.message, llm.apiKey);
-        console.error('[hybrid]', safeMsg);
-        writeEvent({ type: 'error', message: safeMsg });
+        if (!controller.signal.aborted) {
+          const safeMsg = normalizeUpstreamError(err, llm.apiKey).message;
+          // Provider error messages can quote inputs, so keep lifecycle logs generic.
+          console.error('[hybrid] error تعذّر إكمال البحث.');
+          writeEvent({ type: 'error', message: safeMsg });
+        }
       } finally {
         clearInterval(heartbeat);
+        res.off('close', onClose);
         if (!res.writableEnded && !res.destroyed) res.end();
       }
       return;
@@ -1432,12 +1662,14 @@ const server = http.createServer(async (req, res) => {
 
     sendJson(res, 404, { error: 'الصفحة غير موجودة' });
   } catch (err) {
-    const status = err.status || 500;
-    sendJson(res, status, { error: sanitizeErrorText(err.message) });
+    if (res.destroyed || res.writableEnded) return;
+    const error = normalizeUpstreamError(err);
+    sendJson(res, error.status || 500, { error: error.message });
   }
 });
 
-server.headersTimeout = 15_000;
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 server.requestTimeout = 120_000;
 
 server.listen(PORT, HOST, () => {
