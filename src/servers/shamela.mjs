@@ -581,5 +581,6 @@ export const shamelaConnector = {
   rateLimitNote: 'خادم MCP رسمي مجاني للقراءة فقط (يُفضّل التمهّل وتقليص الاستعلامات)',
   allowedCitationPatterns: [SHAMELA_URL_RE],
   supportsOpen: true,
+  supportedFilters: ['difficulty', 'shamelaCategories', 'author', 'work', 'footnotes'],
   systemGuidance: 'للمكتبة الشاملة: استخدم الكلمات العربية المجردة من الأسئلة الطويلة داخل shamela_find، وافصل بين متن المصنّف وحاشية المحقق.',
 };

@@ -582,25 +582,25 @@ code {
 .stream-scroll::-webkit-scrollbar,
 .reader-body::-webkit-scrollbar,
 .history-drawer::-webkit-scrollbar,
-.scope-pane::-webkit-scrollbar {
+.scope-body::-webkit-scrollbar {
   width: 6px;
 }
 .stream-scroll::-webkit-scrollbar-track,
 .reader-body::-webkit-scrollbar-track,
 .history-drawer::-webkit-scrollbar-track,
-.scope-pane::-webkit-scrollbar-track {
+.scope-body::-webkit-scrollbar-track {
   background-color: var(--paper);
 }
 .stream-scroll::-webkit-scrollbar-thumb,
 .reader-body::-webkit-scrollbar-thumb,
 .history-drawer::-webkit-scrollbar-thumb,
-.scope-pane::-webkit-scrollbar-thumb {
+.scope-body::-webkit-scrollbar-thumb {
   background-color: var(--ink-rule);
 }
 .stream-scroll,
 .reader-body,
 .history-drawer,
-.scope-pane {
+.scope-body {
   scrollbar-width: thin;
   scrollbar-color: var(--ink-rule) var(--paper);
 }
@@ -1781,7 +1781,7 @@ code {
   background-color: var(--ink);
 }
 
-.scope-pane {
+.scope-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -1790,6 +1790,22 @@ code {
   gap: 12px;
   padding-bottom: 12px;
   padding-inline-end: 4px;
+}
+
+.scope-pane {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow-y: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 0;
+  padding-inline-end: 0;
+}
+
+.scope-fields-section {
+  border-top: 1px solid var(--ink-hairline);
+  padding-top: 12px;
 }
 
 .domain-servers-list {

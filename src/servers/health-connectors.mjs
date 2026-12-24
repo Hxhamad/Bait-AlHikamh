@@ -51,6 +51,7 @@ export const europepmcConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (10 طلبات/ث) — يغطي MEDLINE والنص الكامل XML للوصول المفتوح',
   allowedCitationPatterns: [EUROPEPMC_URL_RE, DOI_RE],
   supportsOpen: true,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ Europe PMC: استخدم مصطلحات طبية إنجليزية دقيقة. حافظ على القيم الإحصائية (p-value, CI, HR, OR) ومعرّفات PMID/PMCID حرفيًا.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('EUROPEPMC_API_URL', 'https://www.ebi.ac.uk/europepmc/webservices/rest');
@@ -203,6 +204,7 @@ export const clinicaltrialsConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (REST API v2)',
   allowedCitationPatterns: [CLINICALTRIALS_URL_RE],
   supportsOpen: true,
+  supportedFilters: ['difficulty'],
   systemGuidance: 'لـ ClinicalTrials.gov: أثبت رقم NCT وحالة التجربة (Recruiting/Completed...) والنتائج المسجلة دون استنتاج فعالية علاجية غير مذكورة.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('CLINICALTRIALS_API_URL', 'https://clinicaltrials.gov/api/v2');
@@ -320,6 +322,7 @@ export const openfdaConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (240 طلبًا/دقيقة)',
   allowedCitationPatterns: [OPENFDA_URL_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty'],
   systemGuidance: 'لـ openFDA: نشرات أدوية وتنبيهات سلامة أغذية أمريكية؛ ليست بديلًا عن الاستشارة الطبية أو اللوائح المحلية.',
   async search({ query, limit = 4, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('OPENFDA_API_URL', 'https://api.fda.gov');

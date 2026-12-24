@@ -214,12 +214,30 @@ export async function runHybridAgent({
   const isLegacyShamelaOnly = hasShamela && activeServers.length === 1 && !specialization && !isCustomStack;
   const allowedPatterns = getAllowedPatternsForServers(activeServers);
 
+  const supportsAuthorFilter = activeServers.some((s) => Array.isArray(s.supportedFilters) && s.supportedFilters.includes('author'));
+  const supportsWorkFilter = activeServers.some((s) => Array.isArray(s.supportedFilters) && s.supportedFilters.includes('work'));
+  const depthGuidanceMap = {
+    easy: 'سهل (بحث مباشر وموجز)',
+    medium: 'متوسط (تغطية زوايا ومصادر متعددة)',
+    hard: 'عميق (استقصاء موسّع لمصادر متعددة وفتح النصوص المتاحة عند اللزوم)',
+  };
+
   const scopeNote = [];
-  if (options.category_ids?.length) scopeNote.push(`قيّد التصنيف بالمعرفات: ${options.category_ids.join(', ')}`);
-  if (options.author_query?.trim()) scopeNote.push(`المؤلف المذكور: ${options.author_query.trim()}`);
-  if (options.book_query?.trim()) scopeNote.push(`الكتاب المذكور: ${options.book_query.trim()}`);
-  if (options.field === 'footnotes') scopeNote.push('ابحث في الحواشي (field=footnotes)');
-  if (options.difficulty && options.difficulty !== 'auto') scopeNote.push(`تصنيف الصعوبة: ${options.difficulty}`);
+  if (hasShamela && options.category_ids?.length) {
+    scopeNote.push(`قيّد التصنيف في المكتبة الشاملة بالمعرفات: ${options.category_ids.join(', ')}`);
+  }
+  if (supportsAuthorFilter && options.author_query?.trim()) {
+    scopeNote.push(`المؤلف أو الباحث المحدد: ${options.author_query.trim()} (أدرج اسم المؤلف في استعلامات البحث للخوادم الداعمة وأعطِ أولوية لنتائجه)`);
+  }
+  if (supportsWorkFilter && options.book_query?.trim()) {
+    scopeNote.push(`الكتاب أو المصدر المحدد: ${options.book_query.trim()} (ركّز البحث على هذا العمل أو الدورية عند توفرها)`);
+  }
+  if (hasShamela && options.field === 'footnotes') {
+    scopeNote.push('ابحث في حواشي المحققين في المكتبة الشاملة (field=footnotes)');
+  }
+  if (options.difficulty && options.difficulty !== 'auto') {
+    scopeNote.push(`عمق البحث المطلوب: ${depthGuidanceMap[options.difficulty] || options.difficulty}`);
+  }
 
   const sanitized = sanitizeMemoryPayload(history, sessionMemory);
   let activeSummary = sanitized.sessionMemory.summary;

@@ -100,7 +100,14 @@ const els = {
   specializationSelect: $('specializationSelect'),
   domainServersSummary: $('domainServersSummary'),
   domainCoverageNote: $('domainCoverageNote'),
-  shamelaScopeFields: $('shamelaScopeFields'),
+  scopeBody: document.querySelector('.scope-body'),
+  scopeFields: $('scopeFields'),
+  categoryField: $('categoryField'),
+  difficultyField: $('difficultyField'),
+  authorField: $('authorField'),
+  authorLabel: $('authorLabel'),
+  bookField: $('bookField'),
+  bookLabel: $('bookLabel'),
   customServerCount: $('customServerCount'),
   customStackHint: $('customStackHint'),
   customServersList: $('customServersList'),
@@ -930,17 +937,111 @@ function renderHistory() {
 // ============================================================
 // Scope / Research Hubs / Independent Custom Server Stack
 // ============================================================
+const FALLBACK_SERVER_FILTERS = {
+  shamela: ['difficulty', 'shamelaCategories', 'author', 'work', 'footnotes'],
+  quran_mcp: ['difficulty'],
+  doaj: ['difficulty', 'author', 'work'],
+  openaire: ['difficulty', 'author', 'work'],
+  hal: ['difficulty', 'author', 'work'],
+  wikipedia: ['difficulty'],
+  wikisource_ar: ['difficulty', 'author', 'work'],
+  arxiv: ['difficulty', 'author', 'work'],
+  nvd: ['difficulty'],
+  osti: ['difficulty', 'author', 'work'],
+  pubchem: ['difficulty'],
+  gbif: ['difficulty'],
+  usgs: ['difficulty'],
+  europepmc: ['difficulty', 'author', 'work'],
+  clinicaltrials: ['difficulty'],
+  openfda: ['difficulty'],
+  eric: ['difficulty', 'author', 'work'],
+  worldbank: ['difficulty', 'author', 'work'],
+  met_museum: ['difficulty', 'author'],
+};
+
+const HERITAGE_SERVER_IDS = new Set(['shamela', 'wikisource_ar']);
+
 function getActiveServerIds() {
-  if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
+  if (state.scopeMode === 'custom') {
     return [...state.customServerIds];
   }
   const spec = state.specializations.find((s) => s.id === state.specialization);
   if (spec) return [...spec.defaultServerIds];
-  return ['shamela'];
+  if (state.specialization === '' && state.explicitShamelaDefault) return ['shamela'];
+  return [];
+}
+
+function getActiveFilterCapabilities() {
+  const activeIds = getActiveServerIds();
+  const caps = {
+    hasAnyServer: activeIds.length > 0,
+    shamelaCategories: false,
+    footnotes: false,
+    author: false,
+    work: false,
+    difficulty: false,
+    hasShamela: false,
+    hasHeritage: false,
+    hasAcademic: false,
+    hasArtOnly: activeIds.length === 1 && activeIds[0] === 'met_museum',
+  };
+  for (const id of activeIds) {
+    const srv = state.serverMap.get(id);
+    const filters = Array.isArray(srv?.supportedFilters)
+      ? srv.supportedFilters
+      : (FALLBACK_SERVER_FILTERS[id] || ['difficulty']);
+    if (filters.includes('shamelaCategories')) caps.shamelaCategories = true;
+    if (filters.includes('footnotes')) caps.footnotes = true;
+    if (filters.includes('author')) caps.author = true;
+    if (filters.includes('work')) caps.work = true;
+    if (filters.includes('difficulty')) caps.difficulty = true;
+    if (id === 'shamela') caps.hasShamela = true;
+    if (HERITAGE_SERVER_IDS.has(id)) caps.hasHeritage = true;
+    else if (filters.includes('author') || filters.includes('work')) caps.hasAcademic = true;
+  }
+  return caps;
 }
 
 function isShamelaActive() {
   return getActiveServerIds().includes('shamela');
+}
+
+function renderScopeFields() {
+  const caps = getActiveFilterCapabilities();
+  if (els.scopeFields) els.scopeFields.hidden = !caps.hasAnyServer;
+  if (els.categoryField) els.categoryField.hidden = !caps.shamelaCategories;
+  if (els.difficultyField) els.difficultyField.hidden = !caps.difficulty;
+  if (els.authorField) els.authorField.hidden = !caps.author;
+  if (els.bookField) els.bookField.hidden = !caps.work;
+  if (els.btnFieldToggle) els.btnFieldToggle.hidden = !caps.footnotes;
+
+  if (els.authorLabel && els.authorInput) {
+    if (caps.hasArtOnly) {
+      els.authorLabel.textContent = 'فنان أو مبدع محدد (اختياري)';
+      els.authorInput.placeholder = 'مثل: Rembrandt، Hokusai…';
+    } else if (caps.hasHeritage && !caps.hasAcademic) {
+      els.authorLabel.textContent = 'مؤلف محدد (اختياري)';
+      els.authorInput.placeholder = 'مثل: ابن تيمية، السيوطي…';
+    } else if (caps.hasHeritage && caps.hasAcademic) {
+      els.authorLabel.textContent = 'مؤلف أو باحث محدد (اختياري)';
+      els.authorInput.placeholder = 'مثل: ابن تيمية، Bardeen…';
+    } else {
+      els.authorLabel.textContent = 'مؤلف أو باحث محدد (اختياري)';
+      els.authorInput.placeholder = 'مثل: Einstein، Bardeen، Hinton…';
+    }
+  }
+  if (els.bookLabel && els.bookInput) {
+    if (caps.hasHeritage && !caps.hasAcademic) {
+      els.bookLabel.textContent = 'كتاب محدد (اختياري)';
+      els.bookInput.placeholder = 'مثل: لسان العرب، المغني…';
+    } else if (caps.hasHeritage && caps.hasAcademic) {
+      els.bookLabel.textContent = 'كتاب أو مصدر محدد (اختياري)';
+      els.bookInput.placeholder = 'مثل: لسان العرب، Physical Review D…';
+    } else {
+      els.bookLabel.textContent = 'كتاب أو مصدر محدد (اختياري)';
+      els.bookInput.placeholder = 'مثل: Physical Review D، Nature…';
+    }
+  }
 }
 
 function syncComposerDisclaimerVisibility() {
@@ -970,9 +1071,7 @@ function updateDisclaimer() {
 
 function renderDomainSummary() {
   const spec = state.specializations.find((s) => s.id === state.specialization);
-  const showShamela = isShamelaActive();
-  if (els.shamelaScopeFields) els.shamelaScopeFields.hidden = !showShamela;
-  if (els.btnFieldToggle) els.btnFieldToggle.hidden = !showShamela;
+  renderScopeFields();
 
   if (!spec) {
     els.domainServersSummary.hidden = true;
@@ -996,7 +1095,7 @@ function renderDomainSummary() {
 }
 
 function renderCustomServersList() {
-  const prevScrollTop = els.scopeTabCustom ? els.scopeTabCustom.scrollTop : 0;
+  const prevScrollTop = els.scopeBody ? els.scopeBody.scrollTop : 0;
   const activeEl = document.activeElement;
   const focusedServerId = activeEl && els.customServersList.contains(activeEl) && activeEl.type === 'checkbox'
     ? activeEl.value
@@ -1062,7 +1161,7 @@ function renderCustomServersList() {
     section.appendChild(grid);
     els.customServersList.appendChild(section);
   }
-  if (els.scopeTabCustom) els.scopeTabCustom.scrollTop = prevScrollTop;
+  if (els.scopeBody) els.scopeBody.scrollTop = prevScrollTop;
   if (checkboxToFocus) checkboxToFocus.focus({ preventScroll: true });
 }
 
@@ -1119,32 +1218,25 @@ function switchScopeTab(mode) {
 }
 
 function getOptions() {
-  const shamelaOn = isShamelaActive();
+  const caps = getActiveFilterCapabilities();
   const catVal = els.categorySelect.value;
-  const opts = shamelaOn
-    ? {
-      field: state.field,
-      difficulty: els.difficultySelect.value || 'auto',
-      category_ids: catVal ? [Number(catVal)] : [],
-      author_query: els.authorInput.value.trim(),
-      book_query: els.bookInput.value.trim(),
-    }
-    : {
-      field: 'body',
-      difficulty: 'auto',
-      category_ids: [],
-      author_query: '',
-      book_query: '',
-    };
+  const opts = {
+    field: caps.footnotes ? state.field : 'body',
+    difficulty: caps.difficulty ? (els.difficultySelect.value || 'auto') : 'auto',
+    category_ids: caps.shamelaCategories && catVal ? [Number(catVal)] : [],
+    author_query: caps.author ? els.authorInput.value.trim() : '',
+    book_query: caps.work ? els.bookInput.value.trim() : '',
+  };
   if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
     opts.serverIds = [...state.customServerIds];
-  } else if (state.specialization) {
+  } else if (state.scopeMode === 'domain' && state.specialization) {
     opts.specialization = state.specialization;
   }
   return opts;
 }
 
 function renderActiveFilters() {
+  const caps = getActiveFilterCapabilities();
   const opts = getOptions();
   const chips = [];
 
@@ -1161,7 +1253,7 @@ function renderActiveFilters() {
         renderCustomServersList();
       },
     });
-  } else if (state.specialization && state.specialization !== DEFAULT_SPECIALIZATION) {
+  } else if (state.scopeMode === 'domain' && state.specialization && state.specialization !== DEFAULT_SPECIALIZATION) {
     const spec = state.specializations.find((s) => s.id === state.specialization);
     if (spec) {
       chips.push({
@@ -1175,7 +1267,7 @@ function renderActiveFilters() {
         },
       });
     }
-  } else if (state.specialization === '') {
+  } else if (state.scopeMode === 'domain' && state.specialization === '') {
     chips.push({
       label: 'المصدر: المكتبة الشاملة فقط',
       clear: () => {
@@ -1188,24 +1280,24 @@ function renderActiveFilters() {
     });
   }
 
-  if (isShamelaActive()) {
-    if (opts.category_ids.length) {
-      const cat = state.categories.find((c) => c.id === opts.category_ids[0]);
-      chips.push({ label: `القسم: ${cat ? cat.name : opts.category_ids[0]}`, clear: () => { els.categorySelect.value = ''; } });
-    }
-    if (opts.difficulty !== 'auto') {
-      const map = { easy: 'سهل', medium: 'متوسط', hard: 'عميق' };
-      chips.push({ label: `العمق: ${map[opts.difficulty] || opts.difficulty}`, clear: () => { els.difficultySelect.value = 'auto'; } });
-    }
-    if (opts.author_query) {
-      chips.push({ label: `المؤلف: ${opts.author_query}`, clear: () => { els.authorInput.value = ''; } });
-    }
-    if (opts.book_query) {
-      chips.push({ label: `الكتاب: ${opts.book_query}`, clear: () => { els.bookInput.value = ''; } });
-    }
-    if (opts.field === 'footnotes') {
-      chips.push({ label: 'النطاق: حواشي المحققين', clear: () => { setField('body'); } });
-    }
+  if (caps.shamelaCategories && opts.category_ids.length) {
+    const cat = state.categories.find((c) => c.id === opts.category_ids[0]);
+    chips.push({ label: `القسم: ${cat ? cat.name : opts.category_ids[0]}`, clear: () => { els.categorySelect.value = ''; } });
+  }
+  if (caps.difficulty && opts.difficulty !== 'auto') {
+    const map = { easy: 'سهل', medium: 'متوسط', hard: 'عميق' };
+    chips.push({ label: `العمق: ${map[opts.difficulty] || opts.difficulty}`, clear: () => { els.difficultySelect.value = 'auto'; } });
+  }
+  if (caps.author && opts.author_query) {
+    const authorChipPrefix = caps.hasArtOnly ? 'الفنان' : (caps.hasHeritage && !caps.hasAcademic ? 'المؤلف' : 'المؤلف/الباحث');
+    chips.push({ label: `${authorChipPrefix}: ${opts.author_query}`, clear: () => { els.authorInput.value = ''; } });
+  }
+  if (caps.work && opts.book_query) {
+    const workChipPrefix = caps.hasHeritage && !caps.hasAcademic ? 'الكتاب' : 'المصدر';
+    chips.push({ label: `${workChipPrefix}: ${opts.book_query}`, clear: () => { els.bookInput.value = ''; } });
+  }
+  if (caps.footnotes && opts.field === 'footnotes') {
+    chips.push({ label: 'النطاق: حواشي المحققين', clear: () => { setField('body'); } });
   }
 
   renderDomainSummary();

@@ -77,6 +77,7 @@ export const arxivConnector = {
   rateLimitNote: 'مجاني بلا مفتاح — مسودات علمية أولية (Preprints)',
   allowedCitationPatterns: [ARXIV_URL_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ arXiv: مسودات بحثية أولية (Preprints) وليست بالضرورة محكّمة؛ استخدم مصطلحات إنجليزية دقيقة واذكر معرّف arXiv.',
   async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('ARXIV_API_URL', 'https://arxiv.org/api/query');
@@ -135,6 +136,7 @@ export const nvdConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (5 طلبات/30ث)',
   allowedCitationPatterns: [NVD_URL_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty'],
   systemGuidance: 'لـ NIST NVD: أثبت معرّف CVE ودرجة CVSS وشدة الخطورة وتاريخ النشر حرفيًا.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('NVD_API_URL', 'https://services.nvd.nist.gov/rest/json/cves/2.0');
@@ -204,6 +206,7 @@ export const ostiConnector = {
   rateLimitNote: 'مجاني بلا مفتاح — تقارير وزارة الطاقة الأمريكية',
   allowedCitationPatterns: [OSTI_URL_RE, DOI_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ OSTI.GOV: تقارير وزارة الطاقة الأمريكية في الطاقة والبترول والهندسة والفيزياء.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('OSTI_API_URL', 'https://www.osti.gov/api/v1/records');
@@ -264,6 +267,7 @@ export const pubchemConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (PUG REST API)',
   allowedCitationPatterns: [PUBCHEM_URL_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty'],
   systemGuidance: 'لـ PubChem: مرّر اسم المركّب الكيميائي بالإنجليزية (مثل aspirin أو caffeine) وأثبت الصيغة الجزيئية وCID حرفيًا.',
   async search({ query, signal, cache }) {
     const base = resolveConnectorBaseUrl('PUBCHEM_API_URL', 'https://pubchem.ncbi.nlm.nih.gov/rest/pug');
@@ -333,6 +337,7 @@ export const gbifConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (GBIF Species API)',
   allowedCitationPatterns: [GBIF_URL_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty'],
   systemGuidance: 'لـ GBIF: استخدم الاسم العلمي اللاتيني أو الإنجليزي للنوع وحافظ على التصنيف الحيوي حرفيًا.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('GBIF_API_URL', 'https://api.gbif.org/v1');
@@ -394,6 +399,7 @@ export const usgsConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (USGS Publications Warehouse)',
   allowedCitationPatterns: [USGS_URL_RE, DOI_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty'],
   systemGuidance: 'لـ USGS: منشورات المسح الجيولوجي الأمريكي لعلوم الأرض والزلازل والمياه والمناخ.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('USGS_API_URL', 'https://pubs.usgs.gov/pubs-services/publication/');

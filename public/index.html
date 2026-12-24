@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20270104" />
+    <link rel="stylesheet" href="/styles.css?v=20270105" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -235,27 +235,52 @@
                   </button>
                 </div>
 
-                <!-- Mode A: 10 ISCED-F Academic Hubs -->
-                <div id="scopeTabDomain" class="scope-pane">
-                  <div class="scope-field">
-                    <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
-                    <select id="specializationSelect">
-                      <option value="hub-education-general">00–01 — التربية والمناهج والبحث الأكاديمي العام (الافتراضي)</option>
-                    </select>
+                <div class="scope-body">
+                  <!-- Mode A: 10 ISCED-F Academic Hubs -->
+                  <div id="scopeTabDomain" class="scope-pane">
+                    <div class="scope-field">
+                      <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
+                      <select id="specializationSelect">
+                        <option value="hub-education-general">00–01 — التربية والمناهج والبحث الأكاديمي العام (الافتراضي)</option>
+                      </select>
+                    </div>
+
+                    <div class="domain-servers-list" id="domainServersSummary" hidden></div>
+                    <p class="domain-coverage-note" id="domainCoverageNote" hidden></p>
                   </div>
 
-                  <div class="domain-servers-list" id="domainServersSummary" hidden></div>
-                  <p class="domain-coverage-note" id="domainCoverageNote" hidden></p>
+                  <!-- Mode B: Independent Custom Server Stack -->
+                  <div id="scopeTabCustom" class="scope-pane" hidden>
+                    <div class="custom-stack-head">
+                      <span class="custom-stack-desc">اختر أي توليفة مستقلة من الخوادم المفحوصة بغض النظر عن التخصص:</span>
+                      <span class="custom-stack-count" id="customServerCount">٠ / ٥</span>
+                    </div>
+                    <p class="custom-stack-hint" id="customStackHint" hidden></p>
+                    <div class="custom-server-groups" id="customServersList"></div>
 
-                  <div class="scope-grid" id="shamelaScopeFields" hidden>
-                    <div class="scope-field">
-                      <label for="categorySelect">القسم العلمي في الشاملة (٤٠ قسمًا)</label>
+                    <div class="saved-stacks-bar">
+                      <input
+                        id="customStackNameInput"
+                        type="text"
+                        maxlength="48"
+                        placeholder="اسم الهيكل (مثل: الفقه الطبي)"
+                        aria-label="اسم هيكل الخوادم المخصّص"
+                      />
+                      <button type="button" class="btn btn-secondary btn-sm" id="btnSaveStack">حفظ الهيكل</button>
+                    </div>
+                    <div class="saved-stacks-list" id="savedStacksList"></div>
+                  </div>
+
+                  <!-- Shared Capability-Driven Filter Fields -->
+                  <div class="scope-grid scope-fields-section" id="scopeFields">
+                    <div class="scope-field" id="categoryField" hidden>
+                      <label for="categorySelect" id="categoryLabel">القسم العلمي في الشاملة (٤٠ قسمًا)</label>
                       <select id="categorySelect">
                         <option value="">جميع الأقسام (٤٠ قسمًا)</option>
                       </select>
                     </div>
 
-                    <div class="scope-field">
+                    <div class="scope-field" id="difficultyField">
                       <label for="difficultySelect">عمق البحث</label>
                       <select id="difficultySelect">
                         <option value="auto">تلقائي</option>
@@ -265,38 +290,16 @@
                       </select>
                     </div>
 
-                    <div class="scope-field">
-                      <label for="authorInput">مؤلف محدد في الشاملة (اختياري)</label>
-                      <input id="authorInput" type="text" placeholder="مثل: ابن تيمية، السيوطي…" />
+                    <div class="scope-field" id="authorField">
+                      <label for="authorInput" id="authorLabel">مؤلف أو باحث محدد (اختياري)</label>
+                      <input id="authorInput" type="text" placeholder="مثل: Einstein، Bardeen، Hinton…" />
                     </div>
 
-                    <div class="scope-field">
-                      <label for="bookInput">كتاب محدد في الشاملة (اختياري)</label>
-                      <input id="bookInput" type="text" placeholder="مثل: لسان العرب، المغني…" />
+                    <div class="scope-field" id="bookField">
+                      <label for="bookInput" id="bookLabel">كتاب أو مصدر محدد (اختياري)</label>
+                      <input id="bookInput" type="text" placeholder="مثل: Physical Review D، Nature…" />
                     </div>
                   </div>
-                </div>
-
-                <!-- Mode B: Independent Custom Server Stack -->
-                <div id="scopeTabCustom" class="scope-pane" hidden>
-                  <div class="custom-stack-head">
-                    <span class="custom-stack-desc">اختر أي توليفة مستقلة من الخوادم المفحوصة بغض النظر عن التخصص:</span>
-                    <span class="custom-stack-count" id="customServerCount">٠ / ٥</span>
-                  </div>
-                  <p class="custom-stack-hint" id="customStackHint" hidden></p>
-                  <div class="custom-server-groups" id="customServersList"></div>
-
-                  <div class="saved-stacks-bar">
-                    <input
-                      id="customStackNameInput"
-                      type="text"
-                      maxlength="48"
-                      placeholder="اسم الهيكل (مثل: الفقه الطبي)"
-                      aria-label="اسم هيكل الخوادم المخصّص"
-                    />
-                    <button type="button" class="btn btn-secondary btn-sm" id="btnSaveStack">حفظ الهيكل</button>
-                  </div>
-                  <div class="saved-stacks-list" id="savedStacksList"></div>
                 </div>
 
                 <div class="scope-actions">
@@ -425,6 +428,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20270104"></script>
+    <script type="module" src="/app.js?v=20270105"></script>
   </body>
 </html>

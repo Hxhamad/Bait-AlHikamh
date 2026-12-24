@@ -21,6 +21,7 @@ export const doajConnector = {
   rateLimitNote: 'مجاني بلا مفتاح — يضم مجلات عربية وإنجليزية محكّمة مفتوحة الوصول',
   allowedCitationPatterns: [DOAJ_URL_RE, DOI_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ DOAJ: يقبل الاستعلامات العربية والإنجليزية معًا، ويغطي مجلات محكّمة مفتوحة الوصول.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('DOAJ_API_URL', 'https://doaj.org/api');
@@ -82,6 +83,7 @@ export const openaireConnector = {
   rateLimitNote: 'مجاني بلا مفتاح — يغطي الإنتاج البحثي العربي والعالمي المفتوح مع الملخصات',
   allowedCitationPatterns: [OPENAIRE_URL_RE, DOI_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ OpenAIRE: يدعم العربية والإنجليزية للوصول إلى الأوراق البحثية ومجموعات البيانات مع الملخصات.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('OPENAIRE_API_URL', 'https://api.openaire.eu');
@@ -143,6 +145,7 @@ export const halConnector = {
   rateLimitNote: 'مجاني بلا مفتاح — أرشيف مفتوح في العلوم والإنسانيات والقانون والهندسة',
   allowedCitationPatterns: [HAL_URL_RE, DOI_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ HAL: مرّر مصطلحات إنجليزية أو فرنسية واضحة للوصول للأوراق والملخصات المفتوحة.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('HAL_API_URL', 'https://api.archives-ouvertes.fr');
@@ -194,7 +197,7 @@ export const halConnector = {
   },
 };
 
-function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseUrlForLang, allowedPatterns, defaultLang, guidance }) {
+function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseUrlForLang, allowedPatterns, defaultLang, guidance, supportedFilters = ['difficulty'] }) {
   return {
     id,
     nameAr,
@@ -207,6 +210,7 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
     rateLimitNote: 'مجاني بلا مفتاح (MediaWiki API)',
     allowedCitationPatterns: allowedPatterns,
     supportsOpen: true,
+    supportedFilters,
     systemGuidance: guidance,
     async search({ query, limit = 5, lang = null, signal, cache }) {
       const targetLang = id === 'wikisource_ar' ? 'ar' : (lang === 'en' ? 'en' : defaultLang);
@@ -315,6 +319,7 @@ export const wikipediaConnector = createWikimediaConnector({
   defaultBaseUrlForLang: (lang) => `https://${lang}.wikipedia.org/w/api.php`,
   allowedPatterns: [WIKIPEDIA_URL_RE],
   defaultLang: 'ar',
+  supportedFilters: ['difficulty'],
   guidance: 'لويكيبيديا: مرجع موسوعي مساند للتأطير المبدئي فقط؛ لا تُقدّمه كبديل عن الأبحاث المحكّمة.',
 });
 
@@ -326,6 +331,7 @@ export const wikisourceArConnector = createWikimediaConnector({
   defaultBaseUrlForLang: () => 'https://ar.wikisource.org/w/api.php',
   allowedPatterns: [WIKISOURCE_AR_URL_RE],
   defaultLang: 'ar',
+  supportedFilters: ['difficulty', 'author', 'work'],
   guidance: 'لويكي مصدر العربي: مصدر نصوص تراثية ومخطوطات عربية مفتوحة؛ استخدم الاستعلام العربي الأصيل.',
 });
 

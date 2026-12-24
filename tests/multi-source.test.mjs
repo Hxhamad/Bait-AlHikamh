@@ -1262,23 +1262,80 @@ test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
   assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3'], `styles.css must use strictly #F4EFE3 and #151412, found: ${hexColors.join(', ')}`);
 
-  assert.match(html, /\/styles\.css\?v=20270104/);
-  assert.match(html, /\/app\.js\?v=20270104/);
+  assert.match(html, /\/styles\.css\?v=20270105/);
+  assert.match(html, /\/app\.js\?v=20270105/);
 
-  // UI generalization, footnote labels, and --ui-scale invariants
+  // UI generalization, footnote labels, capability-driven filters, and --ui-scale invariants
   assert.match(html, /حاشية المحقق/);
   assert.match(html, /حواشي المحققين/);
   const shariaCards = html.match(/data-specialization="hub-sharia"/g) || [];
   assert.ok(shariaCards.length <= 1, `at most 1 suggestion card should use hub-sharia, found ${shariaCards.length}`);
   assert.match(html, /<option value="hub-education-general">/);
   assert.match(html, /id="btnFieldToggle"[^>]*\bhidden\b/);
-  assert.match(html, /id="shamelaScopeFields"[^>]*\bhidden\b/);
+  assert.match(html, /id="categoryField"[^>]*\bhidden\b/);
+  assert.match(html, /id="scopeFields"/);
   assert.match(js, /const DEFAULT_SPECIALIZATION = 'hub-education-general';/);
+  assert.match(js, /supportedFilters/);
   assert.match(js, /setProperty\('--ui-scale'/);
   assert.match(js, /els\.composerDisclaimer\.hidden = Boolean\(els\.welcomeView\?\.hidden\);/);
   assert.match(css, /--ui-scale:\s*[\d.]+;/);
   assert.match(css, /--topbar-h:\s*clamp\([^;]*var\(--ui-scale\)/);
   assert.match(css, /\.composer-dock\s*\{[^}]*var\(--ui-scale\)/);
+});
+
+test('capabilities: /api/servers exposes accurate supportedFilters and non-Shamela scopeNote strips Shamela-only filters', async () => {
+  const srvRes = await request(appFullPort, '/api/servers');
+  assert.equal(srvRes.status, 200);
+  const { servers } = JSON.parse(srvRes.body);
+  assert.equal(servers.length, 19);
+
+  const byId = new Map(servers.map((s) => [s.id, s.supportedFilters]));
+  assert.deepEqual([...byId.get('shamela')].sort(), ['author', 'difficulty', 'footnotes', 'shamelaCategories', 'work']);
+
+  for (const id of servers.map((s) => s.id)) {
+    if (id !== 'shamela') {
+      assert.equal(byId.get(id).includes('shamelaCategories'), false, `${id} must not expose shamelaCategories`);
+      assert.equal(byId.get(id).includes('footnotes'), false, `${id} must not expose footnotes`);
+    }
+  }
+  for (const id of ['arxiv', 'europepmc', 'openaire', 'doaj', 'eric', 'hal', 'osti', 'worldbank', 'wikisource_ar', 'shamela']) {
+    assert.ok(byId.get(id).includes('author') && byId.get(id).includes('work'), `${id} must support author and work`);
+  }
+  assert.deepEqual([...byId.get('met_museum')].sort(), ['author', 'difficulty']);
+  for (const id of ['quran_mcp', 'wikipedia', 'nvd', 'pubchem', 'gbif', 'usgs', 'clinicaltrials', 'openfda']) {
+    assert.deepEqual(byId.get(id), ['difficulty'], `${id} must support difficulty only`);
+  }
+
+  // Verify non-Shamela job keeps author/work/difficulty while stripping category_ids and field=footnotes
+  llmMode = 'memory_check';
+  capturedMemoryPayloads = [];
+  try {
+    const start = await request(appDeepSeekPort, '/api/research/jobs', {
+      headers: accessHeaders,
+      body: {
+        question: 'metformin outcomes',
+        options: {
+          serverIds: ['europepmc'],
+          author_query: 'Smith',
+          book_query: 'Diabetes Care',
+          difficulty: 'hard',
+          category_ids: [1],
+          field: 'footnotes',
+        },
+      },
+    });
+    assert.equal(start.status, 202);
+    const job = await pollJob(appDeepSeekPort, JSON.parse(start.body).jobId);
+    assert.equal(job.status, 'done');
+
+    const userMsg = capturedMemoryPayloads[0].messages.find((m) => m.role === 'user')?.content || '';
+    assert.match(userMsg, /Smith/);
+    assert.match(userMsg, /Diabetes Care/);
+    assert.match(userMsg, /عميق/);
+    assert.doesNotMatch(userMsg, /category_ids|قيّد التصنيف|field=footnotes|حواشي المحققين/);
+  } finally {
+    llmMode = 'default';
+  }
 });
 
 test('memory: sanitizeMemoryPayload strips XML tags, strips Markdown URLs, and enforces caps', () => {

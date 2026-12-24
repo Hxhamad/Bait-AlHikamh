@@ -19,6 +19,7 @@ export const ericConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (يعيد JSON بترويسة text/plain)',
   allowedCitationPatterns: [ERIC_URL_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ ERIC: قاعدة وزارة التعليم الأمريكية للأبحاث التربوية؛ استخدم مصطلحات إنجليزية مثل curriculum أو special education.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('ERIC_API_URL', 'https://api.ies.ed.gov/eric/');
@@ -76,6 +77,7 @@ export const worldbankConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (World Bank Documents & Reports v3)',
   allowedCitationPatterns: [WORLDBANK_URL_RE],
   supportsOpen: false,
+  supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'للبنك الدولي: يغطي تقارير الاقتصاد والمالية والتنمية والتمويل الإسلامي والنقل؛ أثبت سنة التقرير والبلد حرفيًا.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('WORLDBANK_API_URL', 'https://search.worldbank.org/api/v3/wds');
@@ -137,6 +139,7 @@ export const metMuseumConnector = {
   rateLimitNote: 'مجاني بلا مفتاح (/v1.1/search)',
   allowedCitationPatterns: [MET_URL_RE],
   supportsOpen: true,
+  supportedFilters: ['difficulty', 'author'],
   systemGuidance: 'لمتحف المتروبوليتان: يوثّق الأعمال الفنية والآثار والمخطوطات؛ أثبت رقم القطعة والفترة التاريخية والمادة الخام.',
   async search({ query, limit = 4, signal, cache }) {
     const base = resolveConnectorBaseUrl('MET_API_URL', 'https://collectionapi.metmuseum.org/public/collection');
