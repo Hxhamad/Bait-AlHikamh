@@ -1,0 +1,55 @@
+export const DIACRITICS_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E8\u06EA-\u06ED\u0640]/g;
+
+export const LEADING_STOP_WORDS = [
+  'ما هو', 'ما هي', 'ما حكم', 'ما معنى', 'ما الفرق بين', 'ما حالات', 'ما هي حالات',
+  'من هو', 'من قال', 'متى', 'كيف', 'لماذا', 'هل', 'اذكر', 'اشرح', 'وضح', 'بين',
+  'ابحث عن', 'ابحث لي عن', 'أبحث عن', 'أريد', 'اريد', 'في المكتبة الشاملة', 'من الشاملة',
+  'في كتب التراث', 'مع ذكر المصادر', 'مع العزو', 'بالتفصيل', 'باختصار', 'أعطني', 'اعطني',
+  'هات', 'دلني على', 'أين ورد', 'اين ورد', 'تخريج حديث', 'تخريج', 'درجة حديث', 'صحة حديث',
+];
+
+export function stripDiacriticsAndSyntax(str) {
+  return String(str || '')
+    .replace(DIACRITICS_RE, '')
+    .replace(/[«»"'`“”()[\]{}؟?!.,،؛:]/g, ' ')
+    .replace(/\b(AND|OR|NOT)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeArabicLoose(str) {
+  return stripDiacriticsAndSyntax(str)
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase();
+}
+
+// Fast deterministic reply for greetings / courtesy messages (avoids hitting upstream servers or LLM balance)
+export function getSmallTalkReply(rawQuestion) {
+  const norm = normalizeArabicLoose(rawQuestion);
+  if (!norm) return null;
+  const wordCount = norm.split(/\s+/).filter(Boolean).length;
+  if (wordCount > 6) return null;
+
+  if (/^(السلام عليكم|سلام عليكم|سلام|وعليكم السلام)(\s+ورحمه الله(\s+وبركاته)?)?$/.test(norm)) {
+    return 'وعليكم السلام ورحمة الله وبركاته. أهلًا بك في «بيت الحكمة». اختر تخصصك الأكاديمي أو هيكل الخوادم المخصّص، واكتب مسألتك أو موضوع بحثك لأعود إليك بإجابة موثّقة بمصادرها الأصلية.';
+  }
+  if (/^(هلا|هلا والله|يا هلا|اهلا|اهلين|مرحبا|مراحب|حياك|حي الله|صباح الخير|مساء الخير|الو|hi|hello|hey|salam)$/.test(norm)) {
+    return 'أهلًا وسهلًا بك في «بيت الحكمة». اكتب موضوعًا أكاديميًا أو قاعدةً فقهيةً أو دراسةً علميةً تبحث عنها، وسأفتّش لك في المصادر النشطة مباشرةً.';
+  }
+  if (/^(كيف حالك|كيفك|شلونك|اخبارك|وش اخبارك|عامل ايه|شخبارك)$/.test(norm)) {
+    return 'الحمد لله، جاهزٌ لمساعدتك في البحث الأكاديمي الموثّق وفي التراث العربي. ما المسألة التي ترغب في البحث عنها اليوم؟';
+  }
+  if (/^(شكرا|شكرا لك|يعطيك العافيه|جزاك الله خيرا|بارك الله فيك|مشكور|تسلم|thanks|thank you)$/.test(norm)) {
+    return 'وإياك، بارك الله فيك. متى ما احتجت إلى توثيق مسألة أو مراجعة مصدر علمي أو تراثي فأنا حاضر.';
+  }
+  if (/^(من انت|وش تسوي|ايش تسوي|ماذا تفعل|مساعده|help)$/.test(norm)) {
+    return 'أنا «بيت الحكمة»، وكيل بحث أكاديمي عربي للقراءة فقط عبر المكتبة الشاملة وقواعد البيانات العلمية المفتوحة في ٢١ تخصصًا جامعيًا. اكتب مسألتك لأبدأ البحث والتوثيق.';
+  }
+  return null;
+}
+
+export function hasArabicScript(str) {
+  return /[\u0600-\u06FF]/.test(String(str || ''));
+}

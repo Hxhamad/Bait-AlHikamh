@@ -1,92 +1,102 @@
 # بيت الحكمة — Bait Al-Hikamh
 
-وكيل بحث موثّق بالذكاء الاصطناعي داخل **المكتبة الشاملة** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يتطلب البحث مفتاح API لمزوّد النموذج على خادم التطبيق، ويتيح وصولًا **للقراءة فقط** عبر وسيط على نفس النطاق (Same-Origin Proxy) متصل بخادم الشاملة الرسمي [`mcp.shamela.ws`](https://mcp.shamela.ws).
+وكيل بحث أكاديمي عربي موثّق بالذكاء الاصطناعي لطلبة الجامعات العربية عبر **٢١ تخصصًا جامعيًا (ISCED-F)** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يجمع **«بيت الحكمة»** بين **المكتبة الشاملة** (`mcp.shamela.ws`) و**٢٦ خادمًا أكاديميًا ومفتوحًا إضافيًا** بوضع **القراءة فقط** عبر وسيط محلي على نفس النطاق (Same-Origin Proxy)، مع تحقق حتمي من الإحالات ومقابلة **الترجمة العربية** بـ **النص الأصلي**.
 
-> Bait Al-Hikamh is a zero-dependency Arabic research and reading app with deterministic citation verification. Research requires a server-side LLM API key and uses the official Al-Maktaba Al-Shamela MCP server for read-only access.
+> Bait Al-Hikamh is a zero-dependency Arabic academic research agent covering all 21 UNESCO ISCED-F specializations with read-only MCP/REST connectors, strict per-connector citation verification, customizable server stacks, and on-demand domain-aware academic translation.
 
-## المزايا
+## المزايا الرئيسية
 
-1. **البحث الموثّق بالذكاء الاصطناعي**
-   - يدعم `deepseek` بنموذج `deepseek-flash` افتراضيًا، ويدعم أيضًا `openai` و`gemini` و`anthropic` وأي مزوّد متوافق مع OpenAI عبر HTTPS.
-   - يُتيح تضييق نطاق البحث بحسب القسم الرسمي والمؤلف والكتاب.
-   - يتضمن مدقّق عزو حتميًا يطابق كل رابط `shamela.ws/book/<id>/<page>` مع سجلات الأدوات الفعلية ويميّز الروابط غير المطابقة بصريًا.
-   - تبدأ واجهة المتصفح مهمة بحث مؤقتة عبر `POST /api/research/jobs`، وتتابع تقدّمها وتتلقى نتيجتها بطلبات JSON قصيرة إلى `GET /api/research/jobs/:id`.
-   - يدعم `POST /api/research/hybrid` العملاء الحاليين ببثّ خطوات الأدوات والنتيجة بصيغة `NDJSON`.
-2. **مقعد القراءة الجانبي**
-   - فصل تام بين **متن المصنّف** و**حاشية المحقق** مع تنقّل بين الصفحات ونسخ العزو العربي أو بصيغة Markdown.
-   - وضع القراءة الهادئة (تركيز)، وتصميم أحادي اللون بثنائية الخلفية الكريمية الورقية بنسيج كتّاني ناعم (`#F4EFE3`) واللون الأسود (`#151412`) مع الوضع الليلي المعكوس، وواجهة نصّية خالصة بلا صور أو شعارات أو SVG، وبخط موحّد (`Scheherazade New`) مع تحكم بحجم الخط.
+1. **٢١ تخصصًا جامعيًا (ISCED-F) + هيكل خوادم مخصّص مستقل**
+   - اختيار أي تخصص من التخصصات الـ 21 يفعّل تلقائيًا حزمة خوادمه الافتراضية وتنبيهه المنهجي (عدم الفتوى للشريعة، عدم التشخيص للطب، عدم الاستشارة القانونية للقانون).
+   - وضع **«هيكل خوادم مخصّص»** مستقل تمامًا عن التخصصات يتيح اختيار حتى **٥ خوادم** متاحة في الاستعلام الواحد، وحفظ/تحميل/حذف الهياكل المسمّاة محليًا في متصفحك (`localStorage`).
+2. **٢٧ خادم معرفة موحّدًا (٢٤ تعمل فورًا بلا مفتاح + ٣ بمفاتيح مجانية اختيارية)**
+   - **MCP (قراءة فقط):** `shamela` (`mcp.shamela.ws`)، `quran_mcp` (`quran.ai/mcp` محصور في ٤ أدوات قراءة فقط).
+   - **العمود الفقري الأكاديمي:** `crossref`، `doaj` (يشمل مجلات عربية مفتوحة)، `openaire` v2، `hal`، `openlibrary`، `wikipedia` (`ar`/`en`)، `wikisource_ar`.
+   - **العلوم والهندسة والطاقة والأرض:** `arxiv`، `nvd` (CVE 2.0)، `osti`، `pubchem`، `gbif`، `usgs`.
+   - **الطب والصحة العامة:** `europepmc` (نص كامل XML للوصول المفتوح)، `pubmed`، `clinicaltrials` v2، `who_gho`، `openfda`.
+   - **التربية والاقتصاد والفنون:** `eric`، `worldbank` v3، `met_museum` v1.1، `artic`.
+   - **مفاتيح مجانية اختيارية (تُعطّل بلطف عند غياب المفتاح):** `openalex` (`OPENALEX_API_KEY`)، `semantic_scholar` (`SEMANTIC_SCHOLAR_API_KEY`)، `courtlistener` (`COURTLISTENER_API_KEY`).
+   - طالع [docs/ARCHITECTURE_MULTI_SOURCE.md](docs/ARCHITECTURE_MULTI_SOURCE.md) لنتائج الفحص الحي والتبريرات المعمارية والفجوات المعلنة بصراحة.
+3. **الترجمة الأكاديمية ومقعد القراءة الجانبي**
+   - إجابات عربية أكاديمية رصينة مع إبقاء المصطلحات المفتاحية بين قوسين وزر **«عرض باللغة الأصلية»**.
+   - حفظ حرفي لـ `originalTitle` و`originalText` و`lang` لكل مصدر أجنبي.
+   - في **الشاملة**: فصل تام بين **`المتن`** و**`حاشية المحقق`** مع التنقل بين الصفحات.
+   - في **المصادر الأجنبية**: تبويبات **`الترجمة العربية`** | **`النص الأصلي`** | **`مقابل`** جنبًا إلى جنب.
+   - نقطة `POST /api/translate` محمية بـ CSRF ومحدّد معدل طلبات وذاكرة LRU وقفل للثوابت العلمية (الأرقام، `p-value`، المعادلات، المعرّفات `DOI/PMID/CVE`).
+4. **التصميم الهادئ والتحقق الحتمي من الإحالات**
+   - ثنائية لونية صارمة: ورق كريمي بنسيج كتّاني ناعم (`#F4EFE3`) + حبر أسود (`#151412`) مع الوضع الليلي المعكوس، خط موحّد `Scheherazade New`، وواجهة نصّية خالصة بلا صور أو SVG أو رموز تعبيرية.
+   - مطابقة كل رابط في الإجابة مع سجل الأدوات الفعلي ومع القائمة البيضاء للروابط الخاصة بكل خادم (`allowedCitationPatterns`) على الخادم وفي المتصفح.
 
 ## بنية المشروع
 
 ```text
 .
-├── server.mjs           # خادم HTTP ووسيط mcp.shamela.ws للقراءة فقط ومدقّق العزو وضوابط الأمان
+├── server.mjs                      # طبقة HTTP والتوجيه والترويسات الأمنية وإعادة تصدير الدوال المشتركة
+├── docs/
+│   └── ARCHITECTURE_MULTI_SOURCE.md # بحث المرحلة الأولى وتدقيق الواجهات الحية (ديسمبر 2026)
+├── src/
+│   ├── core/
+│   │   ├── config.mjs              # تحميل .env وإعدادات الخادم وLLM والترجمة
+│   │   ├── cache.mjs               # ذاكرة LRU ومحدّد معدل الطلبات والسقف اليومي
+│   │   ├── http-utils.mjs          # المهلات الزمنية وsanitizeErrorText وتنظيف XML/HTML
+│   │   ├── arabic.mjs              # تطبيع العربية والردود الفورية على التحيات
+│   │   ├── citations.mjs           # بناء العزو ومدقّق الروابط حسب القوائم البيضاء لكل خادم
+│   │   ├── llm.mjs                 # محوّلات DeepSeek / OpenAI-compatible / Gemini / Anthropic
+│   │   └── translation.mjs         # الترجمة الأكاديمية مع قفل الثوابت وذاكرة LRU
+│   ├── domains/
+│   │   └── isced.mjs               # التخصصات الجامعية الـ 21 (ISCED-F) وتنبيهاتها
+│   ├── servers/
+│   │   ├── shamela.mjs             # موصل المكتبة الشاملة (MCP، 40 قسمًا، تخطيط الاستعلام)
+│   │   ├── quran-mcp.mjs           # موصل القرآن والتفسير (MCP، قراءة فقط)
+│   │   ├── academic-backbone.mjs   # Crossref, DOAJ, OpenAIRE v2, HAL, Open Library, Wikimedia, OpenAlex/S2
+│   │   ├── stem-connectors.mjs     # arXiv, NVD, OSTI, PubChem, GBIF, USGS
+│   │   ├── health-connectors.mjs   # Europe PMC, PubMed, ClinicalTrials, WHO GHO, openFDA
+│   │   ├── humanities-social.mjs   # ERIC, World Bank v3, Met v1.1, ARTIC, CourtListener
+│   │   └── registry.mjs            # السجل الموحّد (27 خادمًا)، حد الخوادم (5)، والتوجيه
+│   └── agent/
+│       └── research-agent.mjs      # وكيل البحث متعدّد المصادر والتنفيذ المتوازي والتدهور السلس
 ├── public/
-│   ├── index.html       # الهيكل الدلالي العربي (RTL) بواجهة نصّية خالصة ومقعد القراءة الجانبي
-│   ├── styles.css       # نظام التصميم الثنائي (#F4EFE3 بنسيج كتّاني ناعم و#151412) بخط Scheherazade New
-│   └── app.js           # منطق الواجهة ومتابعة مهام البحث والسجل المحلي وإبراز الكلمات
+│   ├── index.html                  # الهيكل العربي RTL وباني الهياكل ومقعد القراءة المقابل
+│   ├── styles.css                  # النظام الثنائي الكتّاني (#F4EFE3 و#151412) بخط Scheherazade New
+│   └── app.js                      # منطق الواجهة والتحقّق العميل والترجمة عند الطلب
 ├── tests/
-│   └── smoke.test.mjs   # اختبارات الدخان والأمان وواجهة المهام غير المتزامنة (node --test)
-├── package.json         # تعريف المشروع وأوامر التشغيل والاختبار (صفر اعتماديات)
-├── .env.example         # قالب متغيرات البيئة (بلا أسرار)
-├── .gitignore           # استبعاد ملفات البيئة والمفاتيح والسجلات
-├── AGENTS.md            # قواعد المشروع للمطوّرين والوكلاء
-├── README.md            # دليل التشغيل وبنية المشروع وضمانات السلامة
-├── PROJECT_LOG.md       # سجل العمليات والمراحل الكامل
-└── LICENSE              # رخصة MIT © 2026 Hxhamad
+│   ├── smoke.test.mjs              # اختبارات الدخان والأمان والمهام غير المتزامنة (16 اختبارًا)
+│   └── multi-source.test.mjs       # اختبارات السجل والتخصصات والترجمة والتدهور السلس وثوابت الواجهة
+├── package.json                    # تعريف المشروع وأوامر التشغيل والاختبار (صفر اعتماديات)
+├── .env.example                    # قالب متغيرات البيئة (بلا أسرار)
+└── PROJECT_LOG.md                  # سجل العمليات والمراحل الكامل (الأقسام 1–12)
 ```
 
 ## التشغيل المحلي
 
 ```bash
 cp .env.example .env
-# ضع DEEPSEEK_API_KEY داخل .env لتفعيل البحث الموثّق
+# ضع DEEPSEEK_API_KEY داخل .env لتفعيل البحث الموثّق والترجمة الأكاديمية
 npm start
 ```
 
 افتح `http://127.0.0.1:3080` في متصفحك.
 
-> **تنبيه أمني هام:** لا ترفع ملف `.env` ولا تضع أي مفتاح API (`sk-...`) في المستودع أو داخل كود الواجهة الأمامية. ملف `.gitignore` يستبعد `.env` و`.env.*` تلقائيًا مع الإبقاء على `.env.example` فقط.
-
-## متغيرات البيئة
+## متغيرات البيئة الأساسية
 
 | المتغير | الافتراضي | الغرض |
 | --- | --- | --- |
-| `PORT` | `3080` | منفذ الاستماع |
-| `HOST` | `127.0.0.1` | واجهة الربط (محلي افتراضيًا للأمان) |
-| `SHAMELA_MCP_URL` | `https://mcp.shamela.ws` | عنوان خادم المكتبة الشاملة الرسمي |
-| `TRUST_PROXY` | `false` | فعّله إلى `true` فقط خلف Reverse Proxy موثوق لتقرأ ترويسة `X-Forwarded-For` |
-| `ALLOWED_ORIGINS` | فارغ | نطاقات إضافية مسموحة لطلبات `POST` (مفصولة بفاصلة) |
-| `APP_ACCESS_TOKEN` | فارغ | رمز وصول اختياري (`Bearer` / `x-access-token`) لحماية الخادم عند الاستضافة العامة |
-| `DAILY_HYBRID_LIMIT` | `200` | سقف يومي لعدد طلبات الوضع الهجين لحماية رصيد المفتاح (`0` = بلا حد) |
-| `LLM_PROVIDER` | `deepseek` | مزوّد النموذج: `deepseek` \| `openai` \| `gemini` \| `anthropic` \| `compatible` |
-| `DEEPSEEK_API_KEY` | فارغ | مفتاح API على الخادم فقط (أو `LLM_API_KEY`) |
-| `LLM_MODEL` | `deepseek-flash` | معرّف النموذج المطلوب |
-| `LLM_BASE_URL` | `https://api.deepseek.com` | يجب أن يستخدم `https://` (أو `localhost` للتشغيل المحلي) |
+| `PORT` / `HOST` | `3080` / `127.0.0.1` | منفذ وواجهة الاستماع |
+| `SHAMELA_MCP_URL` / `QURAN_MCP_URL` | الخوادم الرسمية | عناوين خوادم MCP للقراءة فقط |
+| `TRUST_PROXY` / `ALLOWED_ORIGINS` | `false` / فارغ | إعدادات النشر خلف Reverse Proxy |
+| `APP_ACCESS_TOKEN` | فارغ | رمز وصول اختياري (`Bearer` / `x-access-token`) |
+| `DAILY_HYBRID_LIMIT` / `DAILY_TRANSLATE_LIMIT` | `200` / `300` | سقوف يومية لحماية الرصيد (`0` = بلا حد) |
+| `LLM_PROVIDER` / `LLM_MODEL` / `DEEPSEEK_API_KEY` | `deepseek` / `deepseek-flash` | مزوّد البحث الهجين |
+| `TRANSLATION_PROVIDER` / `TRANSLATION_MODEL` / `TRANSLATION_BASE_URL` / `TRANSLATION_API_KEY` / `TRANSLATION_REASONING_EFFORT` | يرث من `LLM_*` | تخصيص نموذج مستقل للترجمة (مثل `gpt-6-luna` مع `none`) |
+| `OPENALEX_API_KEY` / `SEMANTIC_SCHOLAR_API_KEY` / `COURTLISTENER_API_KEY` | فارغ | مفاتيح مجانية اختيارية تفعّل الخوادم المعنية |
+| `CROSSREF_MAILTO` / `NCBI_API_KEY` / `NVD_API_KEY` / `OPENFDA_API_KEY` | فارغ | اختيارية لرفع حدود الاستعلام |
 
 ## ضمانات السلامة والخصوصية
 
-### للمستعملين
-- **للقراءة فقط:** الوسيط يحصر الاستدعاءات في ٤ أدوات قراءة فقط (`shamela_find`, `shamela_find_scoped`, `shamela_open`, `shamela_open_many`).
-- **خصوصية الجلسات:** لا يُحفظ سجل المحادثات على الخادم؛ يُخزَّن محليًا في متصفح المستخدم (`localStorage`) مع زر **«مسح السجل المحلي»**.
-- **حماية من حقن الشيفرات والروابط:** ترميز XSS كامل، سياسة أمان محتوى صارمة (`CSP`) بلا `'unsafe-inline'` للسكربتات أو الأنماط، وفحص صارم لجميع الروابط لتنحصر في `https://shamela.ws/book/<id>/<page>`.
-- **أمان التوثيق:** التحقق الآلي من كل عزو، وتمييز أي رابط غير مطابق لسجل الأدوات، وتحذير صريح بأن أدوات الشاملة للبحث والتوثيق لا للفتوى.
-
-### لصاحب الخادم
-- **عزل المفاتيح:** مفاتيح API تبقى في الخادم فقط ولا تُرسل إلى المتصفح، مع إخفاء أي قيم حساسة (`sk-...`) في رسائل الخطأ.
-- **حماية الرصيد والنطاق:** فحص `Origin` و`Sec-Fetch-Site` لمنع CSRF وسرقة الحصة من مواقع أخرى، حدود معدل طلبات (Rate Limits) أشد للوضع الهجين (`10/دقيقة`)، وسقف يومي `DAILY_HYBRID_LIMIT`.
-- **حماية المسارات والطلبات:** ربط افتراضي بـ `127.0.0.1`، منع قراءة الملفات المخفية (`.env`، `.git`) ومسارات Traversal/Symlink، فحص `jsonrpc === '2.0'`، ومهلات زمنية (`timeout`) للطلبات الخارجية والخادم.
-- **تخفيف Prompt Injection:** تغليف النصوص المسترجعة داخل `<shamela_source_data>` مع تعليمات نظام صريحة باعتبارها بيانات مصدرية غير موثوقة لا أوامر.
-
-> **قبل النشر العام على الإنترنت:** عند تفعيل مفتاح API مدفوع للعموم، ضع التطبيق خلف Reverse Proxy يدعم HTTPS والمصادقة (أو فعّل `APP_ACCESS_TOKEN` مع تمرير الترويسة عبر البروكسي لأن الواجهة الافتراضية لا تخزّن رمز الوصول في المتصفح)، وفعّل `TRUST_PROXY=true` وحدّد `ALLOWED_ORIGINS`، واحرص على وضع سقف إنفاق (Spending Limit) لدى مزوّد LLM.
-
-## إسناد وشكر
-
-- تعتمد الأداة على الخادم الرسمي المجاني **للمكتبة الشاملة** ([`mcp.shamela.ws`](https://mcp.shamela.ws) — [`shamela.ws`](https://shamela.ws))؛ يُرجى احترام شروط الاستخدام وتجنّب الاستعلامات الكثيفة.
-
-## سجل العمليات والتطوير
-
-اطّلع على التوثيق الكامل لجميع مراحل البناء والإصلاحات الأمنية والاختبارات وإعادة التصميم في [PROJECT_LOG.md](PROJECT_LOG.md).
+- **للقراءة فقط:** جميع أدوات MCP وREST مقصورة على القراءة؛ بما في ذلك حظر أدوات الكتابة في `quran.ai/mcp`.
+- **منع SSRF:** يقتصر باني الهياكل المخصّصة على السجل الداخلي المفحوص (`registry.mjs`)، وتُرفض أي معرّفات غير معروفة أو غير متاحة.
+- **حماية الروابط وPrompt Injection:** تغليف نصوص الشاملة داخل `<shamela_source_data>` والمصادر الأخرى داخل `<external_source_data>` ونصوص الترجمة داخل `<translation_source_data>`، ورفض أي رابط يخالف `allowedCitationPatterns` أو غير HTTPS أو يبدأ بـ `javascript:` / `data:`.
+- **حماية الأسرار والنطاق:** ربط افتراضي بـ `127.0.0.1`، `CSP` صارم بلا `'unsafe-inline'`، فحص `Origin` و`Sec-Fetch-Site`، `APP_ACCESS_TOKEN` بمقارنة زمنية ثابتة، و`sanitizeErrorText` لحجب المفاتيح في رسائل الخطأ.
 
 ## الرخصة
 
