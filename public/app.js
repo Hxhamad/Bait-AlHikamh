@@ -47,9 +47,15 @@ const state = {
     navigation: {},
     body: '',
     footnotes: '',
+    extNotes: '',
     originalText: '',
     translatedText: '',
     translatedTitle: '',
+    domainId: '',
+    evRef: null,
+    requestSeq: 0,
+    abortController: null,
+    translateAbortController: null,
     tab: 'body',
   },
 };
@@ -113,6 +119,7 @@ const els = {
   readerTranslatedTab: $('readerTranslatedTab'),
   readerOriginalTab: $('readerOriginalTab'),
   readerParallelTab: $('readerParallelTab'),
+  readerExtNotesTab: $('readerExtNotesTab'),
   readerPageNav: $('readerPageNav'),
   btnPrevPage: $('btnPrevPage'),
   btnNextPage: $('btnNextPage'),
@@ -121,6 +128,7 @@ const els = {
   readerProse: $('readerProse'),
   readerFootnotes: $('readerFootnotes'),
   readerTranslated: $('readerTranslated'),
+  readerExtNotes: $('readerExtNotes'),
   readerParallel: $('readerParallel'),
   readerParallelAr: $('readerParallelAr'),
   readerParallelOrig: $('readerParallelOrig'),
@@ -237,6 +245,62 @@ function highlightArabic(rawText, keywords = []) {
 }
 
 // Safe Markdown renderer with per-connector strict URL allowlisting
+function encodeUrlParensClient(url) {
+  return String(url || '').replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+
+function replaceMarkdownLinksBalanced(str, replacer) {
+  let out = '';
+  let i = 0;
+  while (i < str.length) {
+    const ch = str[i];
+    if (ch !== '[') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    const hasOuterOpen = str[i + 1] === '[';
+    const labelStart = hasOuterOpen ? i + 2 : i + 1;
+    const labelEnd = str.indexOf(']', labelStart);
+    if (labelEnd === -1 || str[labelEnd + 1] !== '(') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    let j = labelEnd + 2;
+    let depth = 1;
+    while (j < str.length && depth > 0) {
+      const c = str[j];
+      if (/\s/.test(c)) break;
+      if (c === '(') depth += 1;
+      else if (c === ')') depth -= 1;
+      j += 1;
+    }
+    if (depth !== 0) {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    const label = str.slice(labelStart, labelEnd);
+    const rawUrl = str.slice(labelEnd + 2, j - 1);
+    const hasOuterClose = hasOuterOpen && str[j] === ']';
+    if (!label || !rawUrl) {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (hasOuterOpen && !hasOuterClose) {
+      out += '[';
+      out += replacer(label, rawUrl);
+      i = j;
+      continue;
+    }
+    out += replacer(label, rawUrl);
+    i = hasOuterClose ? j + 1 : j;
+  }
+  return out;
+}
+
 function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
   const lines = escapeHtml(md || '').split(/\r?\n/);
   const html = [];
@@ -245,23 +309,30 @@ function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
   const inline = (line) => {
     let s = line;
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/\[?\[([^\]]+)\]\(([^)\s]+)\)\]?/g, (_, label, rawUrl) => {
+    s = replaceMarkdownLinksBalanced(s, (label, rawUrl) => {
       const decodedUrl = rawUrl.replace(/&amp;/g, '&');
+      const encodedUrl = encodeUrlParensClient(decodedUrl);
       const shamelaMatch = decodedUrl.match(/^https?:\/\/shamela\.ws\/book\/(\d+)\/(\d+)$/);
-      const allowed = isUrlAllowedByServer(decodedUrl);
-      const inEvidence = !verifiedUrlsSet || verifiedUrlsSet.has(decodedUrl);
+      const canonicalUrl = isUrlAllowedByServer(decodedUrl)
+        ? decodedUrl
+        : (isUrlAllowedByServer(encodedUrl) ? encodedUrl : decodedUrl);
+      const allowed = isUrlAllowedByServer(decodedUrl) || isUrlAllowedByServer(encodedUrl);
+      const matchedEvUrl = evidenceByUrl.has(decodedUrl)
+        ? decodedUrl
+        : (evidenceByUrl.has(encodedUrl) ? encodedUrl : null);
+      const inEvidence = !verifiedUrlsSet || verifiedUrlsSet.has(decodedUrl) || verifiedUrlsSet.has(encodedUrl);
       const trusted = allowed && inEvidence;
       const cls = trusted ? 'cite-link' : 'cite-link unverified';
 
       if (shamelaMatch && trusted) {
         return `<a href="${escapeHtml(decodedUrl)}" class="${cls}" data-book-id="${shamelaMatch[1]}" data-page-id="${shamelaMatch[2]}" title="فتح في مقعد القراءة">${label}</a>`;
       }
-      if (trusted && evidenceByUrl.has(decodedUrl)) {
-        const ev = evidenceByUrl.get(decodedUrl);
-        return `<a href="${escapeHtml(decodedUrl)}" class="${cls}" data-ext-url="${escapeHtml(decodedUrl)}" data-server-id="${escapeHtml(ev.serverId || '')}" title="فتح المصدر في مقعد القراءة">${label}</a>`;
+      if (trusted && matchedEvUrl) {
+        const ev = evidenceByUrl.get(matchedEvUrl);
+        return `<a href="${escapeHtml(canonicalUrl)}" class="${cls}" data-ext-url="${escapeHtml(matchedEvUrl)}" data-server-id="${escapeHtml(ev.serverId || '')}" title="فتح المصدر في مقعد القراءة">${label}</a>`;
       }
       if (trusted) {
-        return `<a href="${escapeHtml(decodedUrl)}" class="${cls}" target="_blank" rel="noopener noreferrer" title="فتح رابط المصدر الموثّق">${label}</a>`;
+        return `<a href="${escapeHtml(canonicalUrl)}" class="${cls}" target="_blank" rel="noopener noreferrer" title="فتح رابط المصدر الموثّق">${label}</a>`;
       }
       return `<a href="#" class="${cls}" data-blocked="true" title="تحذير: رابط غير مطابق لقائمة المصادر الموثّقة">${label}</a>`;
     });
@@ -688,11 +759,12 @@ function setField(field) {
 // ============================================================
 // Translation API helper
 // ============================================================
-async function requestTranslation({ sourceId, title = '', text, sourceLang = 'en', targetLang = 'ar', domainId = '', kind = 'source' }) {
+async function requestTranslation({ sourceId, title = '', text, sourceLang = 'en', targetLang = 'ar', domainId = '', kind = 'source', signal } = {}) {
   const res = await fetch('/api/translate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sourceId, title, text, sourceLang, targetLang, domainId, kind }),
+    signal,
   });
   const data = await readApiJson(res);
   if (res.status === 400 && data.error === 'LLM_NOT_CONFIGURED') {
@@ -984,9 +1056,10 @@ function renderTurnElement(turn) {
     const verifiedSet = new Set();
     const evidenceByUrl = new Map();
     for (const s of turn.evidenceSources || []) {
-      if (s.citation?.url) {
-        verifiedSet.add(s.citation.url);
-        evidenceByUrl.set(s.citation.url, s);
+      const urls = [s.citation?.url, ...(Array.isArray(s.alternateUrls) ? s.alternateUrls : [])].filter(Boolean);
+      for (const u of urls) {
+        verifiedSet.add(u);
+        evidenceByUrl.set(u, s);
       }
     }
     for (const l of turn.layers || []) {
@@ -995,16 +1068,13 @@ function renderTurnElement(turn) {
       }
     }
 
-    const toolbar = document.createElement('div');
-    toolbar.className = 'answer-toolbar';
-    const langBtn = document.createElement('button');
-    langBtn.type = 'button';
-    langBtn.className = 'pill-btn subtle btn-answer-lang';
-    langBtn.textContent = turn._showingOriginalAnswer ? 'العودة إلى العربية' : 'عرض باللغة الأصلية';
-    toolbar.appendChild(langBtn);
+    const hasForeignSource = Boolean(
+      (turn.primarySourceLang && turn.primarySourceLang !== 'ar') ||
+      (turn.evidenceSources || []).some((s) => s.lang && s.lang !== 'ar')
+    );
 
     const prose = document.createElement('div');
-    prose.className = `agent-prose${turn._showingOriginalAnswer ? ' ltr-prose' : ''}`;
+    prose.className = `agent-prose${hasForeignSource && turn._showingOriginalAnswer ? ' ltr-prose' : ''}`;
     const wireProseLinks = () => {
       prose.querySelectorAll('a.cite-link').forEach((a) => {
         if (a.dataset.blocked === 'true') {
@@ -1029,52 +1099,64 @@ function renderTurnElement(turn) {
     };
 
     const renderAnswerText = () => {
-      const content = turn._showingOriginalAnswer && turn.originalLangAnswer ? turn.originalLangAnswer : turn.answer;
-      prose.classList.toggle('ltr-prose', Boolean(turn._showingOriginalAnswer && (turn.primarySourceLang || 'en') !== 'ar'));
+      const showOrig = Boolean(hasForeignSource && turn._showingOriginalAnswer && turn.originalLangAnswer);
+      const content = showOrig ? turn.originalLangAnswer : turn.answer;
+      prose.classList.toggle('ltr-prose', Boolean(showOrig && (turn.primarySourceLang || 'en') !== 'ar'));
       prose.innerHTML = renderSafeMarkdown(content, verifiedSet, evidenceByUrl);
       wireProseLinks();
     };
     renderAnswerText();
 
-    langBtn.addEventListener('click', async () => {
-      if (turn._showingOriginalAnswer) {
-        turn._showingOriginalAnswer = false;
-        langBtn.textContent = 'عرض باللغة الأصلية';
-        renderAnswerText();
-        return;
-      }
-      if (turn.originalLangAnswer) {
-        turn._showingOriginalAnswer = true;
-        langBtn.textContent = 'العودة إلى العربية';
-        renderAnswerText();
-        return;
-      }
-      const targetLang = turn.primarySourceLang && turn.primarySourceLang !== 'ar' ? turn.primarySourceLang : 'en';
-      langBtn.disabled = true;
-      langBtn.textContent = 'جارٍ التحويل…';
-      try {
-        const res = await requestTranslation({
-          sourceId: `answer:${turn.question.slice(0, 60)}`,
-          text: turn.answer,
-          sourceLang: 'ar',
-          targetLang,
-          domainId: turn.specialization?.id || state.specialization || '',
-          kind: 'answer',
-        });
-        turn.originalLangAnswer = res.translatedText;
-        turn._showingOriginalAnswer = true;
-        saveSessions();
-        langBtn.textContent = 'العودة إلى العربية';
-        renderAnswerText();
-      } catch (err) {
-        langBtn.textContent = 'عرض باللغة الأصلية';
-        showToast(friendlyErrorMessage(err));
-      } finally {
-        langBtn.disabled = false;
-      }
-    });
+    if (hasForeignSource) {
+      const toolbar = document.createElement('div');
+      toolbar.className = 'answer-toolbar';
+      const langBtn = document.createElement('button');
+      langBtn.type = 'button';
+      langBtn.className = 'pill-btn subtle btn-answer-lang';
+      langBtn.textContent = turn._showingOriginalAnswer ? 'العودة إلى العربية' : 'عرض باللغة الأصلية';
+      toolbar.appendChild(langBtn);
 
-    aDiv.appendChild(toolbar);
+      langBtn.addEventListener('click', async () => {
+        if (turn._showingOriginalAnswer) {
+          turn._showingOriginalAnswer = false;
+          langBtn.textContent = 'عرض باللغة الأصلية';
+          renderAnswerText();
+          return;
+        }
+        if (turn.originalLangAnswer) {
+          turn._showingOriginalAnswer = true;
+          langBtn.textContent = 'العودة إلى العربية';
+          renderAnswerText();
+          return;
+        }
+        const targetLang = turn.primarySourceLang && turn.primarySourceLang !== 'ar' ? turn.primarySourceLang : 'en';
+        langBtn.disabled = true;
+        langBtn.textContent = 'جارٍ التحويل…';
+        try {
+          const res = await requestTranslation({
+            sourceId: `answer:${turn.question.slice(0, 60)}`,
+            text: turn.answer,
+            sourceLang: 'ar',
+            targetLang,
+            domainId: turn.specialization?.id || state.specialization || '',
+            kind: 'answer',
+          });
+          turn.originalLangAnswer = res.translatedText;
+          turn._showingOriginalAnswer = true;
+          saveSessions();
+          langBtn.textContent = 'العودة إلى العربية';
+          renderAnswerText();
+        } catch (err) {
+          langBtn.textContent = 'عرض باللغة الأصلية';
+          showToast(friendlyErrorMessage(err));
+        } finally {
+          langBtn.disabled = false;
+        }
+      });
+
+      aDiv.appendChild(toolbar);
+    }
+
     aDiv.appendChild(prose);
 
     if (turn.verification && turn.verification.total > 0) {
@@ -1097,8 +1179,28 @@ function renderTurnElement(turn) {
         <span class="group-count">${toArabicDigits(openedSources.length)} مواضع</span>
       </div>
     `;
-    openedSources.forEach((ev, i) => grp.appendChild(createEvidenceCard(ev, i, keywords, turn)));
+    const VISIBLE_CARD_CAP = 12;
+    openedSources.slice(0, VISIBLE_CARD_CAP).forEach((ev, i) => grp.appendChild(createEvidenceCard(ev, i, keywords, turn)));
     aDiv.appendChild(grp);
+
+    if (openedSources.length > VISIBLE_CARD_CAP) {
+      const extraSources = openedSources.slice(VISIBLE_CARD_CAP);
+      const extraDetails = document.createElement('details');
+      extraDetails.className = 'evidence-group';
+      const extraSummary = document.createElement('summary');
+      extraSummary.className = 'group-heading group-summary';
+      extraSummary.innerHTML = `
+        <span class="summary-title-wrap"><span class="summary-marker">عرض</span><span>عرض باقي المصادر (${toArabicDigits(extraSources.length)})</span></span>
+        <span class="group-count">${toArabicDigits(extraSources.length)} مواضع</span>
+      `;
+      extraDetails.addEventListener('toggle', () => {
+        const m = extraSummary.querySelector('.summary-marker');
+        if (m) m.textContent = extraDetails.open ? 'إخفاء' : 'عرض';
+      });
+      extraDetails.appendChild(extraSummary);
+      extraSources.forEach((ev, i) => extraDetails.appendChild(createEvidenceCard(ev, VISIBLE_CARD_CAP + i, keywords, turn)));
+      aDiv.appendChild(extraDetails);
+    }
   } else if (turn.mode !== 'greeting' && !(turn.layers?.length) && !turn.answer) {
     const empty = document.createElement('div');
     empty.className = 'empty-result';
@@ -1157,6 +1259,36 @@ function renderCurrentSession() {
 // ============================================================
 // Reading Drawer (Shamela Matn/Footnotes + External Translated/Original/Parallel)
 // ============================================================
+function cancelReaderRequests() {
+  state.reader.requestSeq += 1;
+  if (state.reader.abortController) {
+    try { state.reader.abortController.abort(); } catch {}
+    state.reader.abortController = null;
+  }
+  if (state.reader.translateAbortController) {
+    try { state.reader.translateAbortController.abort(); } catch {}
+    state.reader.translateAbortController = null;
+  }
+}
+
+function updateExternalNotesTab() {
+  const isExternal = state.reader.mode === 'external';
+  const notes = String(state.reader.extNotes || '').trim();
+  const showTab = isExternal && Boolean(notes);
+  els.readerExtNotesTab.hidden = !showTab;
+  els.readerExtNotesTab.textContent = state.reader.serverId === 'quran_mcp'
+    ? 'التفسير والحواشي'
+    : 'بيانات وملاحظات المصدر';
+  els.readerExtNotes.textContent = notes;
+  els.readerExtNotes.classList.toggle(
+    'ltr-prose',
+    showTab && state.reader.lang !== 'ar' && state.reader.serverId !== 'quran_mcp' && !/[\u0600-\u06FF]/.test(notes)
+  );
+  if (!showTab && state.reader.tab === 'ext-notes') {
+    switchReaderTab('original');
+  }
+}
+
 function configureReaderTabsForMode(mode) {
   const isShamela = mode === 'shamela';
   els.readerBodyTab.hidden = !isShamela;
@@ -1165,6 +1297,8 @@ function configureReaderTabsForMode(mode) {
   els.readerTranslatedTab.hidden = isShamela;
   els.readerOriginalTab.hidden = isShamela;
   els.readerParallelTab.hidden = isShamela;
+  els.readerExtNotesTab.hidden = true;
+  els.readerExtNotes.hidden = true;
   els.readerExternalLink.textContent = isShamela ? 'فتح في shamela.ws' : 'فتح رابط المصدر';
 }
 
@@ -1179,6 +1313,7 @@ function switchReaderTab(tab) {
   els.readerProse.hidden = !(tab === 'body' || tab === 'original');
   els.readerFootnotes.hidden = tab !== 'footnotes';
   els.readerTranslated.hidden = tab !== 'translated';
+  els.readerExtNotes.hidden = tab !== 'ext-notes';
   els.readerParallel.hidden = tab !== 'parallel';
 
   if (tab === 'original') {
@@ -1192,6 +1327,8 @@ function switchReaderTab(tab) {
     if (!state.reader.translatedText && state.reader.mode === 'external' && state.reader.originalText && state.reader.lang !== 'ar') {
       void loadReaderTranslation();
     }
+  } else if (tab === 'ext-notes') {
+    els.readerExtNotes.textContent = state.reader.extNotes || 'لا توجد بيانات أو ملاحظات إضافية لهذا المصدر.';
   } else if (tab === 'parallel') {
     els.readerParallelOrig.textContent = state.reader.originalText || '';
     els.readerParallelOrig.classList.toggle('ltr-prose', state.reader.lang !== 'ar');
@@ -1204,6 +1341,13 @@ function switchReaderTab(tab) {
 
 async function loadReaderTranslation() {
   if (!state.reader.originalText) return;
+  if (state.reader.translateAbortController) {
+    try { state.reader.translateAbortController.abort(); } catch {}
+  }
+  const seq = state.reader.requestSeq;
+  const controller = new AbortController();
+  state.reader.translateAbortController = controller;
+  const targetEv = state.reader.evRef;
   els.readerLoadingText.textContent = 'يُترجم النص ترجمةً أكاديمية دقيقة…';
   els.readerLoading.hidden = false;
   try {
@@ -1213,19 +1357,32 @@ async function loadReaderTranslation() {
       text: state.reader.originalText.slice(0, 8000),
       sourceLang: state.reader.lang || 'en',
       targetLang: 'ar',
-      domainId: state.specialization || '',
+      domainId: state.reader.domainId || '',
       kind: 'source',
+      signal: controller.signal,
     });
+    if (seq !== state.reader.requestSeq) return;
     state.reader.translatedTitle = res.translatedTitle || state.reader.title;
     state.reader.translatedText = res.translatedText;
+    if (targetEv) {
+      targetEv._translatedTitle = state.reader.translatedTitle;
+      targetEv._translatedText = res.translatedText;
+      saveSessions();
+    }
     els.readerTranslated.textContent = res.translatedText;
     els.readerParallelAr.textContent = res.translatedText;
   } catch (err) {
+    if (err?.name === 'AbortError' || seq !== state.reader.requestSeq) return;
     const msg = `تعذّرت الترجمة: ${friendlyErrorMessage(err)}`;
     els.readerTranslated.textContent = msg;
     els.readerParallelAr.textContent = msg;
   } finally {
-    els.readerLoading.hidden = true;
+    if (seq === state.reader.requestSeq) {
+      state.reader.translateAbortController = null;
+      if (!state.reader.abortController) {
+        els.readerLoading.hidden = true;
+      }
+    }
   }
 }
 
@@ -1266,12 +1423,21 @@ async function readApiJson(res) {
 }
 
 async function openReader({ book_id, page_id, title = '', author = '', citation = null, initialTab = 'body' }) {
+  cancelReaderRequests();
+  const seq = state.reader.requestSeq;
+  const controller = new AbortController();
+  state.reader.abortController = controller;
+
   state.reader.open = true;
   state.reader.mode = 'shamela';
   state.reader.book_id = book_id;
   state.reader.page_id = page_id;
+  state.reader.serverId = 'shamela';
   state.reader.lang = 'ar';
   state.reader.citation = citation;
+  state.reader.extNotes = '';
+  state.reader.evRef = null;
+  state.reader.domainId = '';
   configureReaderTabsForMode('shamela');
 
   els.readerDrawer.hidden = false;
@@ -1279,6 +1445,7 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
   els.readerBookTitle.textContent = title || 'صفحة المصدر';
   els.readerEyebrow.textContent = author ? `مقعد القراءة · ${author}` : 'مقعد القراءة';
   els.readerCitationLine.textContent = citation?.label || `المعرف: ${toArabicDigits(book_id)} / ${toArabicDigits(page_id)}`;
+  els.readerExternalLink.hidden = false;
   els.readerExternalLink.href = safeShamelaUrl(citation?.url, book_id, page_id);
   els.readerProse.textContent = '';
   els.readerFootnotes.textContent = '';
@@ -1293,8 +1460,10 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ book_id, page_id, includeFootnotes: true }),
+      signal: controller.signal,
     });
     const data = await readApiJson(res);
+    if (seq !== state.reader.requestSeq) return;
     if (!res.ok) throw new Error(data.error || 'تعذّر فتح الصفحة');
 
     state.reader.citation = data.citation || citation;
@@ -1323,13 +1492,20 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
     els.btnPrevPage.disabled = !state.reader.navigation.previous_page_id;
     els.btnNextPage.disabled = !state.reader.navigation.next_page_id;
   } catch (err) {
+    if (err?.name === 'AbortError' || seq !== state.reader.requestSeq) return;
     els.readerProse.textContent = `تعذّر فتح الصفحة: ${friendlyErrorMessage(err)}`;
   } finally {
-    els.readerLoading.hidden = true;
+    if (seq === state.reader.requestSeq) {
+      state.reader.abortController = null;
+      els.readerLoading.hidden = true;
+    }
   }
 }
 
 async function openAcademicReader(ev, domainId = '') {
+  cancelReaderRequests();
+  const seq = state.reader.requestSeq;
+
   state.reader.open = true;
   state.reader.mode = 'external';
   state.reader.serverId = ev.serverId || '';
@@ -1342,6 +1518,9 @@ async function openAcademicReader(ev, domainId = '') {
   state.reader.originalText = ev.originalText || ev.text || '';
   state.reader.translatedText = ev._translatedText || '';
   state.reader.translatedTitle = ev._translatedTitle || '';
+  state.reader.domainId = domainId || '';
+  state.reader.evRef = ev;
+  state.reader.extNotes = String(ev.footnotes || '').trim();
 
   configureReaderTabsForMode('external');
   els.readerDrawer.hidden = false;
@@ -1356,9 +1535,12 @@ async function openAcademicReader(ev, domainId = '') {
   const isForeign = state.reader.lang !== 'ar';
   els.readerTranslatedTab.hidden = !isForeign;
   els.readerParallelTab.hidden = !isForeign;
-  switchReaderTab(isForeign ? 'original' : 'original');
+  updateExternalNotesTab();
+  switchReaderTab('original');
 
   if (ev.canOpenFull && ev.serverId && ev.recordId) {
+    const controller = new AbortController();
+    state.reader.abortController = controller;
     els.readerLoadingText.textContent = `يجلب السجل الكامل من ${ev.serverNameAr || ev.serverId}…`;
     els.readerLoading.hidden = false;
     try {
@@ -1366,10 +1548,20 @@ async function openAcademicReader(ev, domainId = '') {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ serverId: ev.serverId, id: ev.recordId }),
+        signal: controller.signal,
       });
       const data = await readApiJson(res);
-      if (res.ok && data.originalText) {
-        state.reader.originalText = data.originalText;
+      if (seq !== state.reader.requestSeq) return;
+      if (res.ok) {
+        let changed = false;
+        if (data.originalText) {
+          state.reader.originalText = data.originalText;
+          if (state.reader.tab === 'original') {
+            els.readerProse.textContent = state.reader.originalText;
+          } else if (state.reader.tab === 'parallel') {
+            els.readerParallelOrig.textContent = state.reader.originalText;
+          }
+        }
         if (data.title) {
           state.reader.originalTitle = data.originalTitle || data.title;
           els.readerBookTitle.textContent = data.title;
@@ -1380,21 +1572,31 @@ async function openAcademicReader(ev, domainId = '') {
           els.readerExternalLink.href = updatedHref;
           els.readerExternalLink.hidden = updatedHref === '#';
         }
-        if (state.reader.tab === 'original') {
-          els.readerProse.textContent = state.reader.originalText;
-        } else if (state.reader.tab === 'parallel') {
-          els.readerParallelOrig.textContent = state.reader.originalText;
+        const incomingNotes = String(data.footnotes || '').trim();
+        if (incomingNotes) {
+          state.reader.extNotes = incomingNotes;
+          if (ev.footnotes !== incomingNotes) {
+            ev.footnotes = incomingNotes;
+            changed = true;
+          }
+          updateExternalNotesTab();
+          if (state.reader.tab === 'ext-notes') {
+            els.readerExtNotes.textContent = state.reader.extNotes;
+          }
         }
+        if (changed) saveSessions();
       }
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError' || seq !== state.reader.requestSeq) return;
       // Keep already-loaded snippet gracefully
     } finally {
-      els.readerLoading.hidden = true;
+      if (seq === state.reader.requestSeq) {
+        state.reader.abortController = null;
+        if (!state.reader.translateAbortController) {
+          els.readerLoading.hidden = true;
+        }
+      }
     }
-  }
-
-  if (isForeign && !state.reader.translatedText && domainId) {
-    // Keep lazy translation on tab click so opening raw text stays instant
   }
 }
 
@@ -1684,6 +1886,9 @@ async function initBootData() {
     renderCustomServersList();
     renderSavedStacks();
     switchScopeTab(state.scopeMode);
+    if (state.currentSessionId && !state.activeResearch) {
+      renderCurrentSession();
+    }
   } catch {
     els.connectionHint.textContent = 'الوسيط المحلي غير متصل';
   }
@@ -1848,7 +2053,6 @@ function wireEvents() {
     els.bookInput.value = '';
     els.customStackHint.hidden = true;
     setField('body');
-    switchScopeTab('domain');
     renderCustomServersList();
     renderActiveFilters();
   });
@@ -1861,6 +2065,8 @@ function wireEvents() {
 
   // Reader drawer
   els.btnCloseReader.addEventListener('click', () => {
+    cancelReaderRequests();
+    els.readerLoading.hidden = true;
     els.readerDrawer.hidden = true;
     els.readerDrawer.classList.remove('parallel-open');
     state.reader.open = false;
@@ -1920,7 +2126,13 @@ function wireEvents() {
       if (!els.llmModal.hidden) closeLlmModal();
       else if (els.aboutModal && !els.aboutModal.hidden) closeAboutModal();
       else if (!els.scopePanel.hidden) { els.scopePanel.hidden = true; els.btnScope.setAttribute('aria-expanded', 'false'); }
-      else if (!els.readerDrawer.hidden) { els.readerDrawer.hidden = true; els.readerDrawer.classList.remove('parallel-open'); }
+      else if (!els.readerDrawer.hidden) {
+        cancelReaderRequests();
+        els.readerLoading.hidden = true;
+        els.readerDrawer.hidden = true;
+        els.readerDrawer.classList.remove('parallel-open');
+        state.reader.open = false;
+      }
       else if (!els.historyDrawer.hidden) els.historyDrawer.hidden = true;
     }
   });

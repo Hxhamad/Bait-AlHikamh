@@ -10,6 +10,7 @@ export function sanitizeErrorText(msg, secretToRedact = '') {
   return out
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
     .replace(/Bearer\s+[A-Za-z0-9._-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/\bToken\s+[A-Za-z0-9._-]{8,}/gi, 'Token [REDACTED]')
     .replace(/api_key=[A-Za-z0-9._-]{6,}/gi, 'api_key=[REDACTED]')
     .slice(0, 300);
 }

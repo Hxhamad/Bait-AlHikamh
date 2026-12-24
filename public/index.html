@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261230" />
+    <link rel="stylesheet" href="/styles.css?v=20261231" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -340,6 +340,9 @@
               <button type="button" role="tab" class="reader-tab" data-rtab="parallel" aria-selected="false" id="readerParallelTab" hidden>
                 مقابل
               </button>
+              <button type="button" role="tab" class="reader-tab" data-rtab="ext-notes" aria-selected="false" id="readerExtNotesTab" hidden>
+                بيانات وملاحظات المصدر
+              </button>
             </div>
             <div class="reader-nav" id="readerPageNav">
               <button type="button" class="nav-btn" id="btnPrevPage" disabled>السابقة</button>
@@ -355,6 +358,7 @@
             <article class="reader-prose" id="readerProse"></article>
             <article class="reader-prose reader-footnotes" id="readerFootnotes" hidden></article>
             <article class="reader-prose" id="readerTranslated" hidden></article>
+            <article class="reader-prose reader-footnotes" id="readerExtNotes" hidden></article>
             <div class="reader-parallel" id="readerParallel" hidden>
               <section class="reader-parallel-col">
                 <h3 class="reader-parallel-head">الترجمة العربية</h3>
@@ -420,6 +424,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20261230"></script>
+    <script type="module" src="/app.js?v=20261231"></script>
   </body>
 </html>

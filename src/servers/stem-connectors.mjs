@@ -8,13 +8,26 @@ import {
   stripHtmlAndXml,
 } from '../core/http-utils.mjs';
 
-const ARXIV_URL_RE = /^https:\/\/arxiv\.org\/abs\/[A-Za-z0-9._-]+(?:v\d+)?$/;
+const ARXIV_ID_RE = /^(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
+const ARXIV_URL_RE = /^https:\/\/arxiv\.org\/abs\/(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
 const NVD_URL_RE = /^https:\/\/nvd\.nist\.gov\/vuln\/detail\/CVE-\d{4}-\d{4,}$/;
 const OSTI_URL_RE = /^https:\/\/www\.osti\.gov\/biblio\/\d+$/;
 const DOI_RE = /^https:\/\/doi\.org\/10\.\d{4,9}\/[^\s<>"]+$/;
 const PUBCHEM_URL_RE = /^https:\/\/pubchem\.ncbi\.nlm\.nih\.gov\/compound\/\d+$/;
 const GBIF_URL_RE = /^https:\/\/www\.gbif\.org\/species\/\d+$/;
 const USGS_URL_RE = /^https:\/\/pubs\.usgs\.gov\/publication\/[A-Za-z0-9._-]+$/;
+
+function buildArxivSearchExpr(query) {
+  const tokens = String(query || '')
+    .replace(/[()[\]{}"'^~*?:\\/+!-]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2 && !/^(AND|OR|ANDNOT|NOT)$/i.test(w))
+    .slice(0, 8);
+  if (!tokens.length) return '';
+  if (tokens.length === 1) return `all:${tokens[0]}`;
+  return `(${tokens.map((w) => `all:${w}`).join(' AND ')})`;
+}
 
 function parseArxivFeed(xml) {
   const entries = extractXmlBlocks(xml, 'entry');
@@ -24,7 +37,7 @@ function parseArxivFeed(xml) {
     const arxivId = idMatch ? idMatch[1] : rawId.split('/').pop();
     const versionMatch = rawId.match(/v\d+$/);
     const canonicalId = `${arxivId}${versionMatch ? versionMatch[0] : ''}`;
-    const url = /^[A-Za-z0-9._-]+(?:v\d+)?$/.test(canonicalId) ? `https://arxiv.org/abs/${canonicalId}` : null;
+    const url = ARXIV_ID_RE.test(canonicalId) ? `https://arxiv.org/abs/${canonicalId}` : null;
     const title = extractXmlTagText(entry, 'title');
     const summary = extractXmlTagText(entry, 'summary');
     const published = extractXmlTagText(entry, 'published');
@@ -69,10 +82,11 @@ export const arxivConnector = {
   systemGuidance: 'لـ arXiv: مسودات بحثية أولية (Preprints) وليست بالضرورة محكّمة؛ استخدم مصطلحات إنجليزية دقيقة واذكر معرّف arXiv.',
   async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('ARXIV_API_URL', 'https://arxiv.org/api/query');
-    const cleanQ = String(query || '').replace(/[()]/g, ' ').trim();
+    const queryExpr = buildArxivSearchExpr(query);
+    if (!queryExpr) return { items: [], totalHits: 0, cached: false, latencyMs: 0 };
     const catExpr = filters.arxivCategory ? ` AND (${filters.arxivCategory})` : '';
     const params = new URLSearchParams({
-      search_query: `all:${cleanQ}${catExpr}`,
+      search_query: `${queryExpr}${catExpr}`,
       start: '0',
       max_results: String(Math.min(Math.max(limit, 1), 8)),
     });
@@ -81,7 +95,7 @@ export const arxivConnector = {
     if (hit) return { ...hit, cached: true, latencyMs: 0 };
 
     const started = Date.now();
-    const { text } = await fetchTextSafe(`${base}?${params.toString()}`, {}, { label: 'arXiv', signal });
+    const { text } = await fetchTextSafe(`${base}?${params.toString()}`, {}, { label: 'arXiv', signal, timeoutMs: 18_000 });
     const items = parseArxivFeed(text);
     const out = { items, totalHits: items.length, cached: false, latencyMs: Date.now() - started };
     cache?.set(cacheKey, out, 10 * 60_000);
@@ -89,7 +103,7 @@ export const arxivConnector = {
   },
   async open({ id, signal, cache }) {
     const arxivId = String(id || '').trim();
-    if (!/^[A-Za-z0-9._-]+(?:v\d+)?$/.test(arxivId)) {
+    if (!ARXIV_ID_RE.test(arxivId)) {
       throw Object.assign(new Error('معرّف arXiv غير صالح.'), { status: 400 });
     }
     const base = resolveConnectorBaseUrl('ARXIV_API_URL', 'https://arxiv.org/api/query');
@@ -98,7 +112,7 @@ export const arxivConnector = {
     if (hit) return { record: hit, cached: true, latencyMs: 0 };
 
     const started = Date.now();
-    const { text } = await fetchTextSafe(`${base}?id_list=${encodeURIComponent(arxivId)}`, {}, { label: 'arXiv', signal });
+    const { text } = await fetchTextSafe(`${base}?id_list=${encodeURIComponent(arxivId)}`, {}, { label: 'arXiv', signal, timeoutMs: 18_000 });
     const first = parseArxivFeed(text)[0];
     if (!first) throw Object.assign(new Error('لم يُعثر على هذه الورقة في arXiv.'), { status: 404 });
     const record = { ...first, footnotes: 'ملاحظة: هذه مسودة علمية (Preprint) على arXiv؛ تحقق من حالة التحكيم والنشر النهائي.', metadata: first.identifiers };
@@ -543,9 +557,10 @@ export const usgsConnector = {
   systemGuidance: 'لـ USGS: منشورات المسح الجيولوجي الأمريكي لعلوم الأرض والزلازل والمياه والمناخ.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('USGS_API_URL', 'https://pubs.er.usgs.gov/pubs-services/publication/');
+    const maxRows = Math.min(Math.max(Number(limit) || 5, 1), 8);
     const params = new URLSearchParams({
       q: String(query || '').trim(),
-      page_size: String(Math.min(Math.max(limit, 1), 8)),
+      page_size: String(maxRows),
     });
     const cacheKey = `usgs:s:${params.toString()}`;
     const hit = cache?.get(cacheKey);
@@ -553,7 +568,7 @@ export const usgsConnector = {
 
     const started = Date.now();
     const { data } = await fetchJsonSafe(`${base}?${params.toString()}`, {}, { label: 'USGS', signal });
-    const rows = Array.isArray(data?.records) ? data.records : [];
+    const rows = (Array.isArray(data?.records) ? data.records : []).slice(0, maxRows);
     const items = rows.map((r) => {
       const indexId = String(r.indexId || r.id || '').trim();
       const doi = String(r.doi || '').trim();

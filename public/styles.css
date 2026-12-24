@@ -1701,20 +1701,24 @@ code {
    (Strictly #F4EFE3 & #151412, text-only, Scheherazade New)
    ============================================================ */
 .scope-panel {
-  max-height: min(68vh, 480px);
-  overflow-y: auto;
-  padding-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: min(72vh, 520px);
+  padding: 16px 18px 0;
 }
 
 .scope-actions {
-  position: sticky;
-  bottom: 0;
+  flex-shrink: 0;
+  margin-top: 0;
+  padding: 10px 0 14px;
+  border-top: 1px solid var(--ink-hairline);
   background-color: var(--paper);
   background-image: var(--paper-texture);
-  padding-bottom: 14px;
 }
 
 .scope-tabs {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 18px;
@@ -1747,9 +1751,14 @@ code {
 }
 
 .scope-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding-bottom: 12px;
+  padding-inline-end: 4px;
 }
 
 .domain-servers-list {
@@ -1812,9 +1821,6 @@ code {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 176px;
-  overflow-y: auto;
-  padding-inline-end: 4px;
 }
 
 .custom-server-group {
@@ -2006,5 +2012,18 @@ code {
     border-top: 1px solid var(--ink-rule);
     padding-inline-start: 0;
     padding-top: 16px;
+  }
+}
+
+.reader-tabs {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  column-gap: 14px;
+}
+
+@media (max-width: 640px) {
+  .scope-panel {
+    max-height: min(68vh, 460px);
+    padding: 12px 14px 0;
   }
 }

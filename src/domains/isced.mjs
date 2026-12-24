@@ -123,7 +123,7 @@ export const ISCED_SPECIALIZATIONS = [
     code: '05',
     nameAr: 'الرياضيات والإحصاء والفيزياء والفلك',
     defaultServerIds: ['arxiv', 'openaire', 'osti', 'crossref'],
-    domainFilters: { arxivCategory: 'math OR cat:physics OR cat:astro-ph OR cat:stat' },
+    domainFilters: { arxivCategory: 'cat:math.* OR cat:physics.* OR cat:gr-qc OR cat:astro-ph.* OR cat:stat.*' },
     disclaimerKey: 'academic',
     disclaimerAr: DISCLAIMERS.academic,
     coverageNoteAr: 'مسودّات arXiv وأبحاث OpenAIRE وOSTI.GOV وCrossref؛ ميّز بين المسودات (Preprints) والأوراق المحكّمة.',

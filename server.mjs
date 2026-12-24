@@ -609,10 +609,6 @@ const server = http.createServer(async (req, res) => {
           provider: trCfg.provider,
         });
       }
-      if (!dailyTranslateBudget.consume()) {
-        return sendJson(res, 429, { error: 'بلغ الخادم الحدّ اليومي لطلبات الترجمة الأكاديمية.' });
-      }
-
       const spec = getSpecializationById(domainId);
       const controller = new AbortController();
       const onClose = () => { if (!res.writableEnded) controller.abort(); };
@@ -627,6 +623,14 @@ const server = http.createServer(async (req, res) => {
           domainId,
           domainLabelAr: spec?.nameAr || '',
           kind,
+          onBeforeUpstreamCall: () => {
+            if (!dailyTranslateBudget.consume()) {
+              throw Object.assign(new Error('بلغ الخادم الحدّ اليومي لطلبات الترجمة الأكاديمية.'), {
+                status: 429,
+                code: 'DAILY_TRANSLATE_LIMIT',
+              });
+            }
+          },
           signal: controller.signal,
         });
         if (res.destroyed) return;

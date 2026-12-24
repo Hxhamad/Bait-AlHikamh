@@ -1,10 +1,10 @@
 import { getServerConfig, resolveConnectorBaseUrl } from '../core/config.mjs';
-import { buildCitationMarkdown } from '../core/citations.mjs';
+import { buildCitationMarkdown, encodeUrlParens } from '../core/citations.mjs';
 import { detectTextLanguage, fetchJsonSafe, stripHtmlAndXml } from '../core/http-utils.mjs';
 
 const DOI_RE = /^https:\/\/doi\.org\/10\.\d{4,9}\/[^\s<>"]+$/;
 const DOAJ_URL_RE = /^https:\/\/doaj\.org\/article\/[A-Za-z0-9_-]+$/;
-const OPENAIRE_URL_RE = /^https:\/\/explore\.openaire\.eu\/search\/result\?pid=[A-Za-z0-9._:/-]+$/;
+const OPENAIRE_URL_RE = /^https:\/\/explore\.openaire\.eu\/search\/result\?pid=(?:[A-Za-z0-9._:/-]|%[0-9A-Fa-f]{2})+$/;
 const HAL_URL_RE = /^https:\/\/(?:hal\.science|hal\.archives-ouvertes\.fr)\/[A-Za-z0-9._-]+(?:v\d+)?$/;
 const OPENLIBRARY_URL_RE = /^https:\/\/openlibrary\.org\/works\/OL\d+W$/;
 const WIKIPEDIA_URL_RE = /^https:\/\/(?:ar|en)\.wikipedia\.org\/wiki\/[^\s<>"]+$/;
@@ -506,7 +506,7 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
       const items = rows.map((r) => {
         const title = stripHtmlAndXml(r.title || '');
         const snippet = stripHtmlAndXml(r.snippet || '');
-        const encoded = encodeURIComponent(String(r.title || '').replace(/\s+/g, '_'));
+        const encoded = encodeUrlParens(encodeURIComponent(String(r.title || '').replace(/\s+/g, '_')));
         const url = `${host}/wiki/${encoded}`;
         return {
           id: `${id}:${targetLang}:${r.pageid}`,
@@ -560,8 +560,8 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
       const title = stripHtmlAndXml(page.title || pageId);
       const text = String(page.extract || '').trim() || 'لا يتوفر نص مستخرج لهذه الصفحة.';
       const host = id === 'wikisource_ar' ? 'https://ar.wikisource.org' : `https://${targetLang}.wikipedia.org`;
-      const encoded = encodeURIComponent(String(page.title || '').replace(/\s+/g, '_'));
-      const url = page.fullurl?.startsWith('https://') ? page.fullurl : `${host}/wiki/${encoded}`;
+      const encoded = encodeUrlParens(encodeURIComponent(String(page.title || '').replace(/\s+/g, '_')));
+      const url = page.fullurl?.startsWith('https://') ? encodeUrlParens(page.fullurl) : `${host}/wiki/${encoded}`;
       const record = {
         id: `${id}:${targetLang}:${pageId}`,
         recordId: `${targetLang}:${pageId}`,

@@ -48,7 +48,11 @@ export const europepmcConnector = {
       const id = String(r.id || r.pmid || '').trim();
       const pmcid = String(r.pmcid || '').trim();
       const doi = String(r.doi || '').trim();
-      const url = id ? `https://europepmc.org/article/${src}/${id}` : (doi ? `https://doi.org/${doi}` : null);
+      const pmcUrl = /^PMC\d+$/.test(pmcid) ? `https://europepmc.org/article/PMC/${pmcid}` : null;
+      const srcUrl = id ? `https://europepmc.org/article/${src}/${id}` : null;
+      const doiUrl = doi ? `https://doi.org/${doi}` : null;
+      const url = pmcUrl || srcUrl || doiUrl || null;
+      const alternateUrls = [...new Set([pmcUrl, srcUrl, doiUrl].filter((u) => u && u !== url))];
       const title = stripHtmlAndXml(r.title || id);
       const abstract = stripHtmlAndXml(r.abstractText || '');
       const year = String(r.pubYear || '');
@@ -70,6 +74,7 @@ export const europepmcConnector = {
         openAccess: r.isOpenAccess === 'Y' || Boolean(pmcid),
         canOpenFull: Boolean(pmcid || id),
         identifiers: { pmid: r.pmid || '', pmcid, doi },
+        alternateUrls,
         citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [EUROPEPMC_URL_RE, DOI_RE]),
         sourceType: 'opened',
       };
@@ -125,6 +130,13 @@ export const europepmcConnector = {
     if (!r) throw Object.assign(new Error('لم يُعثر على المقالة في Europe PMC.'), { status: 404 });
     const src = String(r.source || 'MED').toUpperCase();
     const recId = String(r.id || r.pmid || '').trim();
+    const pmcid = String(r.pmcid || '').trim();
+    const doi = String(r.doi || '').trim();
+    const pmcUrl = /^PMC\d+$/.test(pmcid) ? `https://europepmc.org/article/PMC/${pmcid}` : null;
+    const srcUrl = recId ? `https://europepmc.org/article/${src}/${recId}` : null;
+    const doiUrl = doi ? `https://doi.org/${doi}` : null;
+    const url = pmcUrl || srcUrl || doiUrl || null;
+    const alternateUrls = [...new Set([pmcUrl, srcUrl, doiUrl].filter((u) => u && u !== url))];
     const title = stripHtmlAndXml(r.title || recId);
     const abstract = stripHtmlAndXml(r.abstractText || 'لا يتوفر نص كامل مفتوح لهذه المقالة.');
     const record = {
@@ -141,8 +153,9 @@ export const europepmcConnector = {
       text: abstract,
       originalText: abstract,
       footnotes: r.isOpenAccess === 'Y' ? 'وصول مفتوح' : 'ملخص وبيانات وصفية فقط (قد يكون النص الكامل خلف جدار دفع)',
-      metadata: { pmid: r.pmid || '', pmcid: r.pmcid || '', doi: r.doi || '' },
-      citation: buildCitationMarkdown(`${title.slice(0, 55)}`, `https://europepmc.org/article/${src}/${recId}`, [EUROPEPMC_URL_RE]),
+      metadata: { pmid: r.pmid || '', pmcid, doi },
+      alternateUrls,
+      citation: buildCitationMarkdown(`${title.slice(0, 55)}`, url, [EUROPEPMC_URL_RE, DOI_RE]),
     };
     cache?.set(cacheKey, record, 10 * 60_000);
     return { record, cached: false, latencyMs: Date.now() - started };
@@ -438,7 +451,7 @@ export const whoGhoConnector = {
     if (hit) return { record: hit, cached: true, latencyMs: 0 };
 
     const started = Date.now();
-    const { data } = await fetchJsonSafe(`${base}/${encodeURIComponent(code)}?$top=12`, {}, { label: 'WHO GHO', signal });
+    const { data } = await fetchJsonSafe(`${base}/${encodeURIComponent(code)}?$orderby=TimeDim%20desc&$top=12`, {}, { label: 'WHO GHO', signal });
     const values = Array.isArray(data?.value) ? data.value : [];
     const lines = values.map((v) => `${v.SpatialDim || 'GLOBAL'} (${v.TimeDim || '—'}): ${v.Value ?? v.NumericValue ?? '—'}`);
     const text = lines.length ? `Recent WHO GHO Observations (${code}):\n${lines.join('\n')}` : `لا تتوفر قياسات مسجّلة حاليًا للمؤشر ${code}.`;

@@ -69,6 +69,43 @@ export async function callQuranMcpTool(toolName, args, { timeoutMs = 12_000, sig
   }
 }
 
+function extractQuranEditionEntries(results) {
+  const entries = [];
+  if (Array.isArray(results)) {
+    for (const item of results) {
+      const text = String(item?.text || '').trim();
+      if (!text) continue;
+      entries.push({
+        edition: String(item?.edition || item?.source || item?.edition_id || 'تفسير').trim(),
+        text,
+      });
+    }
+    return entries;
+  }
+  if (results && typeof results === 'object') {
+    for (const [editionKey, value] of Object.entries(results)) {
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const text = String(item?.text || '').trim();
+          if (!text) continue;
+          entries.push({
+            edition: String(item?.edition || item?.source || editionKey || 'تفسير').trim(),
+            text,
+          });
+        }
+      } else if (value && typeof value === 'object') {
+        const text = String(value.text || '').trim();
+        if (!text) continue;
+        entries.push({
+          edition: String(value.edition || value.source || editionKey || 'تفسير').trim(),
+          text,
+        });
+      }
+    }
+  }
+  return entries;
+}
+
 export const quranMcpConnector = {
   id: 'quran_mcp',
   nameAr: 'القرآن والتفسير (MCP)',
@@ -140,14 +177,16 @@ export const quranMcpConnector = {
     const started = Date.now();
     const [ayahRes, tafsirRes] = await Promise.all([
       callQuranMcpTool('fetch_quran', { ayahs: cleanId }, { signal }).catch(() => ({})),
-      callQuranMcpTool('fetch_tafsir', { ayahs: cleanId }, { signal }).catch(() => ({})),
+      callQuranMcpTool('fetch_tafsir', { ayahs: cleanId, editions: 'ar' }, { signal }).catch(() => ({})),
     ]);
     const url = `https://quran.com/${Number(surahStr)}/${Number(ayahStr)}`;
-    const ayahText = Array.isArray(ayahRes?.results)
-      ? ayahRes.results.map((r) => r.text || '').filter(Boolean).join('\n')
+    const ayahList = extractQuranEditionEntries(ayahRes?.results);
+    const ayahText = ayahList.length
+      ? ayahList.map((e) => e.text).join('\n')
       : String(ayahRes?.text || ayahRes?.rawText || '').trim();
-    const tafsirEntries = Array.isArray(tafsirRes?.results)
-      ? tafsirRes.results.slice(0, 4).map((t) => `[${t.edition || t.source || 'تفسير'}]\n${t.text || ''}`).join('\n\n')
+    const tafsirList = extractQuranEditionEntries(tafsirRes?.results);
+    const tafsirEntries = tafsirList.length
+      ? tafsirList.slice(0, 4).map((t) => `[${t.edition}]\n${t.text}`).join('\n\n')
       : String(tafsirRes?.text || tafsirRes?.rawText || '').trim();
     const title = `القرآن الكريم — آية ${cleanId}`;
     const record = {

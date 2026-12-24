@@ -93,6 +93,7 @@ export async function translateAcademicContent({
   domainId = '',
   domainLabelAr = '',
   kind = 'source',
+  onBeforeUpstreamCall = null,
   signal,
 }) {
   const cleanText = String(text || '').trim();
@@ -128,6 +129,10 @@ export async function translateAcademicContent({
   const cached = translationCache.get(cacheKey);
   if (cached) {
     return { ...cached, cached: true, latencyMs: 0 };
+  }
+
+  if (typeof onBeforeUpstreamCall === 'function') {
+    onBeforeUpstreamCall();
   }
 
   const hasTitle = Boolean(cleanTitle);

@@ -213,55 +213,110 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
     { role: 'user', content: scopeNote.length ? `${question}\n\n[توجيهات النطاق]: ${scopeNote.join(' — ')}` : question },
   ];
 
+  const effectiveShamelaCategoryIds = options.category_ids?.length
+    ? options.category_ids
+    : (hasShamela && Array.isArray(specialization?.domainFilters?.shamelaCategoryIds)
+      ? specialization.domainFilters.shamelaCategoryIds
+      : []);
+
   const toolTrail = [];
   const collectedEvidence = [];
   const collectedLayers = [];
   const verifiedUrls = new Set();
   const titleMap = new Map();
-  const evidenceKeys = new Set();
+  const evidenceIndex = new Map();
+
+  const registerItemUrls = (item) => {
+    if (item?.citation?.url) verifiedUrls.add(item.citation.url);
+    if (Array.isArray(item?.alternateUrls)) {
+      for (const alt of item.alternateUrls) {
+        if (alt) verifiedUrls.add(alt);
+      }
+    }
+  };
 
   const addShamelaSource = (s, defaultLayer = 'main') => {
     const cit = parseCitationMarkdown(s.citation?.markdown);
     if (cit?.url) verifiedUrls.add(cit.url);
     const key = `shamela:${s.book_id}:${s.page_id}`;
     const meta = titleMap.get(`${s.book_id}:${s.page_id}`) || {};
-    if (!evidenceKeys.has(key)) {
-      evidenceKeys.add(key);
-      collectedEvidence.push({
-        id: key,
-        serverId: 'shamela',
-        serverNameAr: 'المكتبة الشاملة',
-        lang: 'ar',
-        book_id: s.book_id,
-        page_id: s.page_id,
-        title: meta.title || (cit?.label ? cit.label.replace(/\s*\([^)]+\)\s*$/, '').trim() : ''),
-        author: meta.author || '',
-        layer: meta.layerKey || defaultLayer,
-        text: s.text || '',
-        citation: cit,
-        navigation: s.navigation || {},
-        sourceType: 'opened',
-      });
+    const nextItem = {
+      id: key,
+      serverId: 'shamela',
+      serverNameAr: 'المكتبة الشاملة',
+      lang: 'ar',
+      book_id: s.book_id,
+      page_id: s.page_id,
+      title: meta.title || (cit?.label ? cit.label.replace(/\s*\([^)]+\)\s*$/, '').trim() : ''),
+      author: meta.author || '',
+      layer: meta.layerKey || defaultLayer,
+      text: s.text || '',
+      citation: cit,
+      navigation: s.navigation || {},
+      sourceType: 'opened',
+    };
+    if (!evidenceIndex.has(key)) {
+      evidenceIndex.set(key, collectedEvidence.length);
+      collectedEvidence.push(nextItem);
+    } else {
+      const idx = evidenceIndex.get(key);
+      const prev = collectedEvidence[idx];
+      collectedEvidence[idx] = {
+        ...prev,
+        ...nextItem,
+        title: nextItem.title || prev.title,
+        author: nextItem.author || prev.author,
+        text: (nextItem.text || '').length >= (prev.text || '').length ? nextItem.text : prev.text,
+      };
     }
   };
 
   const addExternalItem = (item) => {
-    if (item.citation?.url) verifiedUrls.add(item.citation.url);
+    registerItemUrls(item);
     const key = item.id || `${item.serverId}:${item.recordId}`;
-    if (!evidenceKeys.has(key)) {
-      evidenceKeys.add(key);
+    if (!evidenceIndex.has(key)) {
+      evidenceIndex.set(key, collectedEvidence.length);
       collectedEvidence.push(item);
+      return;
     }
+    const idx = evidenceIndex.get(key);
+    const prev = collectedEvidence[idx];
+    const nextText = String(item.text || '');
+    const prevText = String(prev.text || '');
+    const nextOrig = String(item.originalText || nextText);
+    const prevOrig = String(prev.originalText || prevText);
+    const mergedAlt = [...new Set([...(prev.alternateUrls || []), ...(item.alternateUrls || [])])];
+    collectedEvidence[idx] = {
+      ...prev,
+      ...item,
+      title: item.title || prev.title,
+      originalTitle: item.originalTitle || prev.originalTitle,
+      author: item.author || prev.author,
+      year: item.year || prev.year,
+      venue: item.venue || prev.venue,
+      text: nextText.length >= prevText.length ? nextText : prevText,
+      originalText: nextOrig.length >= prevOrig.length ? nextOrig : prevOrig,
+      footnotes: item.footnotes || prev.footnotes || '',
+      metadata: { ...(prev.metadata || {}), ...(item.metadata || {}) },
+      identifiers: { ...(prev.identifiers || {}), ...(item.identifiers || {}) },
+      alternateUrls: mergedAlt,
+      citation: item.citation?.url ? item.citation : prev.citation,
+      canOpenFull: Boolean(prev.canOpenFull || item.canOpenFull),
+    };
   };
 
   const executeSingleToolCall = async (tc) => {
     const name = tc.name;
     const args = tc.arguments || {};
-    onEvent({ type: 'tool_start', name, args, server: args.server || (name === 'quran_search' || name === 'quran_tafsir' ? 'quran_mcp' : 'shamela') });
+    const inferredServer = args.server || (name === 'quran_search' || name === 'quran_tafsir' ? 'quran_mcp' : 'shamela');
+    onEvent({ type: 'tool_start', name, args, server: inferredServer });
     try {
       // 1. Shamela read-only MCP tools
       if (hasShamela && name.startsWith('shamela_')) {
-        const { data, cached, latencyMs } = await callShamelaTool(name, args, { signal });
+        const shamelaArgs = name === 'shamela_find' && !args.category_ids?.length && effectiveShamelaCategoryIds.length
+          ? { ...args, category_ids: effectiveShamelaCategoryIds }
+          : args;
+        const { data, cached, latencyMs } = await callShamelaTool(name, shamelaArgs, { signal });
         const struct = data.structured;
         const summary = { count: 0, opened: 0 };
         if (struct) {
@@ -315,7 +370,7 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
             summary.opened += openedList.length;
           }
         }
-        const entry = { name, server: 'shamela', args, cached, latencyMs, ok: true, summary };
+        const entry = { name, server: 'shamela', args: shamelaArgs, cached, latencyMs, ok: true, summary };
         onEvent({ type: 'tool_end', ...entry });
         return { entry, content: compactToolResultForLlm(name, struct) };
       }
@@ -381,21 +436,29 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
     } catch (err) {
       if (signal?.aborted) throw normalizeUpstreamError(signal.reason, llm.apiKey);
       const { message } = normalizeUpstreamError(err, llm.apiKey);
-      const entry = { name, server: args.server || 'shamela', args, ok: false, error: message };
+      const entry = { name, server: inferredServer, args, ok: false, error: message };
       onEvent({ type: 'tool_end', ...entry });
-      return { entry, content: JSON.stringify({ error: message, server: args.server || name }) };
+      return { entry, content: JSON.stringify({ error: message, server: inferredServer }) };
     }
   };
 
   if (llm.provider === 'deepseek' || llm.provider === 'openai' || llm.provider === 'compatible') {
     const openAiTools = [];
     if (hasShamela) {
-      const mcpTools = await getMcpTools(signal);
-      for (const tool of mcpTools) {
-        openAiTools.push({
-          type: 'function',
-          function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
-        });
+      try {
+        const mcpTools = await getMcpTools(signal);
+        for (const tool of mcpTools) {
+          openAiTools.push({
+            type: 'function',
+            function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+          });
+        }
+      } catch (err) {
+        if (signal?.aborted || activeServers.length === 1) throw err;
+        const { message } = normalizeUpstreamError(err, llm.apiKey);
+        const entry = { name: 'shamela_tools_list', server: 'shamela', args: {}, ok: false, error: message };
+        toolTrail.push(entry);
+        onEvent({ type: 'tool_end', ...entry });
       }
     }
     if (hasQuran) {
@@ -403,6 +466,9 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
     }
     if (activeRestServers.length) {
       openAiTools.push(...buildRestToolsDefinitions(activeRestServers));
+    }
+    if (!openAiTools.length) {
+      throw Object.assign(new Error('تعذّر تهيئة أدوات الخوادم النشطة مؤقتًا. أعد المحاولة بعد لحظات.'), { status: 502 });
     }
 
     const endpointBase = llm.baseUrl || (llm.provider === 'deepseek' ? 'https://api.deepseek.com' : 'https://api.openai.com/v1');
@@ -485,7 +551,10 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
 
     if (hasShamela) {
       tasks.push((async () => {
-        const plan = classifyAndPlanQuery(question, options);
+        const plan = classifyAndPlanQuery(question, {
+          ...options,
+          category_ids: effectiveShamelaCategoryIds,
+        });
         onEvent({ type: 'tool_start', name: 'shamela_find', server: 'shamela' });
         try {
           const { data, cached, latencyMs } = await callShamelaTool('shamela_find', {
@@ -502,18 +571,23 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
             collectedLayers.push(l);
             for (const it of l.items) if (it.citation?.url) verifiedUrls.add(it.citation.url);
           }
-          toolTrail.push({ name: 'shamela_find', server: 'shamela', args: { keywords: plan.keywords }, cached, latencyMs, ok: true, summary: { count: norm.totalHits, opened: norm.evidenceSources.length } });
+          const entry = { name: 'shamela_find', server: 'shamela', args: { keywords: plan.keywords }, cached, latencyMs, ok: true, summary: { count: norm.totalHits, opened: norm.evidenceSources.length } };
+          toolTrail.push(entry);
+          onEvent({ type: 'tool_end', ...entry });
           contextChunks.push(`<shamela_source_data>\n${norm.evidenceSources.slice(0, 6).map((s) => `${s.citation?.markdown || ''}\n${s.text.slice(0, 2200)}`).join('\n\n---\n\n')}\n</shamela_source_data>`);
         } catch (err) {
-          toolTrail.push({ name: 'shamela_find', server: 'shamela', args: {}, ok: false, error: normalizeUpstreamError(err).message });
+          const entry = { name: 'shamela_find', server: 'shamela', args: {}, ok: false, error: normalizeUpstreamError(err).message };
+          toolTrail.push(entry);
+          onEvent({ type: 'tool_end', ...entry });
         }
       })());
     }
 
     for (const s of activeServers) {
       if (s.id === 'shamela') continue;
+      const toolName = s.id === 'quran_mcp' ? 'quran_search' : 'academic_search';
       tasks.push((async () => {
-        onEvent({ type: 'tool_start', name: s.id === 'quran_mcp' ? 'quran_search' : 'academic_search', server: s.id });
+        onEvent({ type: 'tool_start', name: toolName, server: s.id });
         try {
           const { items, totalHits, cached, latencyMs } = await executeConnectorSearch(s.id, {
             query: question,
@@ -522,10 +596,14 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
             signal,
           });
           for (const it of items) addExternalItem(it);
-          toolTrail.push({ name: s.id === 'quran_mcp' ? 'quran_search' : 'academic_search', server: s.id, args: { server: s.id, query: question }, cached, latencyMs, ok: true, summary: { count: totalHits, opened: items.length } });
+          const entry = { name: toolName, server: s.id, args: { server: s.id, query: question }, cached, latencyMs, ok: true, summary: { count: totalHits, opened: items.length } };
+          toolTrail.push(entry);
+          onEvent({ type: 'tool_end', ...entry });
           if (items.length) contextChunks.push(compactExternalItemsForLlm(s.id, items));
         } catch (err) {
-          toolTrail.push({ name: s.id === 'quran_mcp' ? 'quran_search' : 'academic_search', server: s.id, args: { server: s.id }, ok: false, error: normalizeUpstreamError(err).message });
+          const entry = { name: toolName, server: s.id, args: { server: s.id }, ok: false, error: normalizeUpstreamError(err).message };
+          toolTrail.push(entry);
+          onEvent({ type: 'tool_end', ...entry });
         }
       })());
     }
