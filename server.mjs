@@ -19,8 +19,13 @@ import {
   stripDiacriticsAndSyntax,
 } from './src/core/arabic.mjs';
 import { parseCitationMarkdown, verifyCitationsInText } from './src/core/citations.mjs';
+import { sanitizeMemoryPayload } from './src/core/memory.mjs';
 import { translateAcademicContent } from './src/core/translation.mjs';
-import { getPublicSpecializations, getSpecializationById } from './src/domains/isced.mjs';
+import {
+  LEGACY_SPECIALIZATION_ALIASES,
+  getPublicSpecializations,
+  getSpecializationById,
+} from './src/domains/isced.mjs';
 import {
   ALLOWED_MCP_TOOLS,
   SHAMELA_CATEGORIES,
@@ -164,12 +169,14 @@ function sendResearchJob(res, jobId, job) {
   });
 }
 
-async function runResearchJob(job, question, options, apiKey) {
+async function runResearchJob(job, question, options, memory, apiKey) {
   if (job.status !== 'running') return;
   try {
     const result = await runHybridAgent({
       question,
       options,
+      history: memory?.history || [],
+      sessionMemory: memory?.sessionMemory || null,
       signal: job.controller.signal,
       onEvent(evt) {
         if (job.status !== 'running') return;
@@ -216,17 +223,22 @@ function isAccessTokenValid(req) {
 function readJsonBody(req, maxBytes = 64_000) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let tooLarge = false;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > maxBytes) {
-        reject(Object.assign(new Error('حجم الطلب أكبر من الحد المسموح'), { status: 413 }));
-        req.destroy();
+        tooLarge = true;
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (tooLarge) {
+        reject(Object.assign(new Error('حجم الطلب أكبر من الحد المسموح'), { status: 413 }));
+        return;
+      }
       try {
         const raw = Buffer.concat(chunks).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
@@ -238,17 +250,31 @@ function readJsonBody(req, maxBytes = 64_000) {
   });
 }
 
+const ALLOWED_DIFFICULTIES = new Set(['auto', 'easy', 'medium', 'hard']);
+
 function sanitizeOptions(options) {
   if (!options || typeof options !== 'object') return {};
+  const rawDifficulty = typeof options.difficulty === 'string' ? options.difficulty.trim().toLowerCase() : 'auto';
+  const difficulty = ALLOWED_DIFFICULTIES.has(rawDifficulty) ? rawDifficulty : 'auto';
+  const categorySet = new Set();
+  if (Array.isArray(options.category_ids)) {
+    for (const rawId of options.category_ids) {
+      const n = Number(rawId);
+      if (Number.isInteger(n) && n >= 1 && n <= 40) {
+        categorySet.add(n);
+        if (categorySet.size >= 10) break;
+      }
+    }
+  }
   return {
     field: options.field === 'footnotes' ? 'footnotes' : 'body',
-    difficulty: typeof options.difficulty === 'string' ? options.difficulty : 'auto',
-    category_ids: Array.isArray(options.category_ids) ? options.category_ids.slice(0, 10) : [],
-    author_query: typeof options.author_query === 'string' ? options.author_query.slice(0, 200) : '',
-    book_query: typeof options.book_query === 'string' ? options.book_query.slice(0, 200) : '',
+    difficulty,
+    category_ids: [...categorySet],
+    author_query: typeof options.author_query === 'string' ? options.author_query.trim().slice(0, 200) : '',
+    book_query: typeof options.book_query === 'string' ? options.book_query.trim().slice(0, 200) : '',
     specialization: typeof options.specialization === 'string' ? options.specialization.trim().slice(0, 64) : '',
     serverIds: Array.isArray(options.serverIds)
-      ? options.serverIds.map((id) => String(id || '').trim()).filter(Boolean)
+      ? options.serverIds.map((id) => String(id || '').trim().slice(0, 64)).filter(Boolean).slice(0, 20)
       : null,
   };
 }
@@ -318,10 +344,11 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // 2b. All 21 ISCED-F specializations
+    // 2b. All 10 Research Hubs (ISCED-F consolidated) + legacy ID aliases
     if (pathname === '/api/specializations' && req.method === 'GET') {
       return sendJson(res, 200, {
         specializations: getPublicSpecializations(),
+        aliases: LEGACY_SPECIALIZATION_ALIASES,
         maxActiveServers: MAX_ACTIVE_SERVERS,
       });
     }
@@ -336,7 +363,7 @@ const server = http.createServer(async (req, res) => {
 
     // 3. Thin Same-Origin Read-Only Shamela MCP Proxy
     if (pathname === '/api/mcp' && req.method === 'POST') {
-      if (!rateLimiter.check(clientIp, 45)) {
+      if (!rateLimiter.check(`mcp:${clientIp}`, 45)) {
         return sendJson(res, 429, { error: 'تجاوزت الحد المؤقت للطلبات، انتظر قليلًا ثم أعد المحاولة.' });
       }
       const body = await readJsonBody(req, 32_000);
@@ -387,12 +414,13 @@ const server = http.createServer(async (req, res) => {
     // 4. Hybrid multi-source research via short JSON jobs or legacy NDJSON stream
     if (req.method === 'POST' && (pathname === '/api/research/hybrid' || pathname === RESEARCH_JOBS_PATH)) {
       const useJob = pathname === RESEARCH_JOBS_PATH;
-      if (!rateLimiter.check(`hybrid:${clientIp}`, 10)) {
-        return sendJson(res, 429, { error: 'تمهل قليلًا لحماية حصة الذكاء الاصطناعي، ثم أعد المحاولة.' });
+      if (!rateLimiter.check(`research-ingress:${clientIp}`, 60)) {
+        return sendJson(res, 429, { error: 'تجاوزت الحد المؤقت للطلبات، انتظر قليلًا ثم أعد المحاولة.' });
       }
-      const body = await readJsonBody(req, 24_000);
+      const body = await readJsonBody(req, 48_000);
       const question = typeof body?.question === 'string' ? body.question.trim() : '';
       const safeOptions = sanitizeOptions(body?.options);
+      const memory = sanitizeMemoryPayload(body?.history, body?.sessionMemory);
       if (!question) {
         return sendJson(res, 400, { error: 'الرجاء كتابة سؤال أو عبارة للبحث.' });
       }
@@ -417,6 +445,10 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, RESEARCH_STREAM_HEADERS);
         res.end(`${JSON.stringify({ type: 'done', result })}\n`);
         return;
+      }
+
+      if (!rateLimiter.check(`hybrid:${clientIp}`, 10)) {
+        return sendJson(res, 429, { error: 'تمهل قليلًا لحماية حصة الذكاء الاصطناعي، ثم أعد المحاولة.' });
       }
 
       // Validate specialization / custom server stack BEFORE consuming daily budget
@@ -472,7 +504,7 @@ const server = http.createServer(async (req, res) => {
         }, JOB_TIMEOUT_MS).unref();
         researchJobs.set(jobId, job);
         sendJson(res, 202, { jobId, status: job.status, statusMessage: job.statusMessage });
-        setImmediate(() => void runResearchJob(job, question, safeOptions, llm.apiKey));
+        setImmediate(() => void runResearchJob(job, question, safeOptions, memory, llm.apiKey));
         return;
       }
 
@@ -488,10 +520,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, RESEARCH_STREAM_HEADERS);
       res.flushHeaders?.();
 
+      let lastStatusMessage = '';
       const writeEvent = (evt) => {
-        if (!controller.signal.aborted && !res.writableEnded && !res.destroyed) {
-          res.write(`${JSON.stringify(evt)}\n`);
+        if (controller.signal.aborted || res.writableEnded || res.destroyed) return;
+        if (evt?.type === 'status') {
+          if (evt.message === lastStatusMessage) return;
+          lastStatusMessage = evt.message;
         }
+        res.write(`${JSON.stringify(evt)}\n`);
       };
 
       const heartbeat = setInterval(() => writeEvent({ type: 'ping' }), 3_500);
@@ -501,6 +537,8 @@ const server = http.createServer(async (req, res) => {
         const result = await runHybridAgent({
           question,
           options: safeOptions,
+          history: memory.history,
+          sessionMemory: memory.sessionMemory,
           onEvent: writeEvent,
           signal: controller.signal,
         });
@@ -525,7 +563,7 @@ const server = http.createServer(async (req, res) => {
 
     // 5. Open full Shamela page (Matn + Footnotes separated)
     if (pathname === '/api/open-page' && req.method === 'POST') {
-      if (!rateLimiter.check(clientIp, 60)) {
+      if (!rateLimiter.check(`open-page:${clientIp}`, 60)) {
         return sendJson(res, 429, { error: 'تمهل قليلًا ثم أعد المحاولة.' });
       }
       const { book_id, page_id, includeFootnotes = true, cursor = null } = await readJsonBody(req, 8_000);
@@ -589,7 +627,7 @@ const server = http.createServer(async (req, res) => {
       if (!rateLimiter.check(`translate:${clientIp}`, 20)) {
         return sendJson(res, 429, { error: 'تمهل قليلًا لحماية حصة الترجمة، ثم أعد المحاولة.' });
       }
-      const body = await readJsonBody(req, 32_000);
+      const body = await readJsonBody(req, 96_000);
       const text = typeof body?.text === 'string' ? body.text : '';
       const title = typeof body?.title === 'string' ? body.title : '';
       const sourceLang = typeof body?.sourceLang === 'string' ? body.sourceLang : 'en';
@@ -601,8 +639,9 @@ const server = http.createServer(async (req, res) => {
       if (!text.trim()) {
         return sendJson(res, 400, { error: 'لا يوجد نص للترجمة.' });
       }
+      const isNoop = sourceLang !== 'auto' && sourceLang.toLowerCase() === targetLang.toLowerCase();
       const trCfg = getTranslationConfig();
-      if (!trCfg.configured) {
+      if (!isNoop && !trCfg.configured) {
         return sendJson(res, 400, {
           error: 'LLM_NOT_CONFIGURED',
           message: 'لم يُضبط مفتاح LLM أو الترجمة على الخادم لتفعيل الترجمة الأكاديمية.',
@@ -649,7 +688,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'نقطة النهاية غير موجودة.' });
     }
 
-    // 6. Static files from public/ (strict traversal, backslash, symlink + dotfile block)
+    // 6. Static files from public/ (GET/HEAD only; strict traversal, backslash, symlink + dotfile block)
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return sendJson(res, 405, { error: 'طريقة الطلب غير مسموحة لهذا المسار.' });
+    }
     if (
       pathname.includes('\0') ||
       pathname.includes('\\') ||
@@ -657,6 +699,19 @@ const server = http.createServer(async (req, res) => {
     ) {
       return sendJson(res, 403, { error: 'مسار غير مسموح' });
     }
+    const streamStaticFile = (targetFile, headers) => {
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      const stream = fs.createReadStream(targetFile);
+      stream.on('error', () => {
+        if (!res.headersSent) sendJson(res, 500, { error: 'تعذّرت قراءة الملف.' });
+        else if (!res.destroyed) res.destroy();
+      });
+      stream.pipe(res);
+    };
     const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
     const fullPath = path.resolve(PUBLIC_DIR, relPath);
     if (fullPath !== PUBLIC_DIR && !fullPath.startsWith(PUBLIC_DIR + path.sep)) {
@@ -669,24 +724,22 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 403, { error: 'مسار غير مسموح' });
       }
       const ext = path.extname(realTarget).toLowerCase();
-      res.writeHead(200, {
+      streamStaticFile(realTarget, {
         ...SECURITY_HEADERS,
         'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
         'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
       });
-      fs.createReadStream(realTarget).pipe(res);
       return;
     }
 
     // SPA fallback to index.html
     const indexFile = path.join(PUBLIC_DIR, 'index.html');
     if (fs.existsSync(indexFile)) {
-      res.writeHead(200, {
+      streamStaticFile(indexFile, {
         ...SECURITY_HEADERS,
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-cache',
       });
-      fs.createReadStream(indexFile).pipe(res);
       return;
     }
 
@@ -709,7 +762,7 @@ server.listen(cfg.PORT, cfg.HOST, () => {
   const availableCount = servers.filter((s) => s.available).length;
   console.log(`بيت الحكمة يعمل الآن على: http://${cfg.HOST}:${server.address().port}`);
   console.log(`وسيط المكتبة الشاملة (MCP): ${cfg.SHAMELA_MCP_URL}`);
-  console.log(`السجل الأكاديمي: ${availableCount}/${servers.length} خادم متاح · ${getPublicSpecializations().length} تخصصًا (ISCED-F)`);
+  console.log(`السجل الأكاديمي: ${availableCount}/${servers.length} خادم متاح · ${getPublicSpecializations().length} محورًا بحثيًا (ISCED-F)`);
   console.log(`حالة LLM API: ${llm.configured ? `مفعّل (${llm.provider} / ${llm.model})` : 'غير مضبوط (أضف مفتاح LLM API على الخادم لتفعيل البحث)'}`);
   console.log(`حالة الترجمة: ${tr.configured ? `مفعّل (${tr.provider} / ${tr.model})` : 'غير مضبوط'}`);
   console.log(`الحماية: Same-Origin CSRF · Security Headers/CSP · Daily Hybrid Cap: ${cfg.DAILY_HYBRID_LIMIT || '∞'} · Daily Translate Cap: ${cfg.DAILY_TRANSLATE_LIMIT || '∞'} · Access Token: ${cfg.APP_ACCESS_TOKEN ? 'مفعّل' : 'اختياري غير مضبوط'}`);

@@ -118,6 +118,7 @@ export const quranMcpConnector = {
   rateLimitNote: 'خادم Streamable HTTP MCP مجاني — مقيّد بأربع أدوات قراءة فقط',
   allowedCitationPatterns: QURAN_ALLOWED_PATTERNS,
   supportsOpen: true,
+  supportedFilters: ['difficulty'],
   systemGuidance: 'للقرآن والتفسير: انقل الآيات بالرسم العثماني حرفيًا، ولا تستخدم إلا أدوات القراءة (quran_search / quran_tafsir)، وأثبت رقم السورة والآية مع الرابط.',
   async search({ query, limit = 5, surah = null, signal, cache }) {
     const cleanQuery = String(query || '').trim();

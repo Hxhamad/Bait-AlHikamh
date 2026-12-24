@@ -1,28 +1,39 @@
 import { isAllowedLlmBaseUrl } from './config.mjs';
-import { normalizeUpstreamError, withUpstreamTimeout } from './http-utils.mjs';
+import { normalizeUpstreamError, waitForUpstreamRetry, withUpstreamTimeout } from './http-utils.mjs';
 
 export async function fetchLlmJson(url, init, { apiKey, providerLabel, signal, timeoutMs }) {
-  try {
-    return await withUpstreamTimeout(signal, timeoutMs, async (requestSignal) => {
-      const res = await fetch(url, { ...init, signal: requestSignal });
-      const text = await res.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = {};
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await withUpstreamTimeout(signal, timeoutMs, async (requestSignal) => {
+        const res = await fetch(url, { ...init, signal: requestSignal });
+        const text = await res.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = {};
+        }
+        if (!res.ok) {
+          const retryHeader = Number(res.headers.get('retry-after'));
+          const retryAfterMs = Number.isFinite(retryHeader) && retryHeader > 0
+            ? Math.min(retryHeader * 1000, 3_000)
+            : 750;
+          throw Object.assign(new Error(data?.error?.message || `خطأ من ${providerLabel} (${res.status})`), {
+            status: res.status,
+            retryAfterMs,
+          });
+        }
+        return data;
+      });
+    } catch (err) {
+      if (attempt === 0 && !signal?.aborted && (err?.status === 429 || err?.status === 503)) {
+        await waitForUpstreamRetry(Math.min(err.retryAfterMs || 750, 3_000), signal);
+        continue;
       }
-      if (!res.ok) {
-        throw Object.assign(new Error(data?.error?.message || `خطأ من ${providerLabel} (${res.status})`), {
-          status: res.status,
-        });
-      }
-      return data;
-    });
-  } catch (err) {
-    const error = normalizeUpstreamError(err, apiKey);
-    if (error.status || signal?.aborted) throw error;
-    throw Object.assign(new Error('تعذّر الاتصال بمزوّد الذكاء الاصطناعي مؤقتًا. أعد المحاولة بعد لحظات.'), { status: 502 });
+      const error = normalizeUpstreamError(err, apiKey);
+      if (error.status || signal?.aborted) throw error;
+      throw Object.assign(new Error('تعذّر الاتصال بمزوّد الذكاء الاصطناعي مؤقتًا. أعد المحاولة بعد لحظات.'), { status: 502 });
+    }
   }
 }
 
@@ -35,6 +46,7 @@ export async function callOpenAiCompatible({
   tools,
   toolChoice = 'auto',
   reasoningEffort = '',
+  maxCompletionTokens = null,
   temperature = 0.2,
   signal,
   timeoutMs = 75_000,
@@ -42,17 +54,24 @@ export async function callOpenAiCompatible({
   if (!isAllowedLlmBaseUrl(baseUrl)) {
     throw new Error('رابط مزوّد LLM يجب أن يستخدم HTTPS (أو localhost للتشغيل المحلي).');
   }
+  // Meta Chat Completions only accepts tool_choice: "auto" and rejects "none" with HTTP 400
+  const includeTools = Array.isArray(tools) && tools.length > 0 && !(provider === 'meta' && toolChoice === 'none');
   const payload = {
     model,
     messages,
-    ...(tools && tools.length ? { tools, tool_choice: toolChoice } : {}),
+    ...(includeTools ? { tools, tool_choice: toolChoice } : {}),
   };
-  // DeepSeek thinking mode ignores/clamps temperature < 0.95; only set low temp for non-DeepSeek endpoints
-  if (provider !== 'deepseek' && temperature !== null && temperature !== undefined) {
+  // DeepSeek thinking mode ignores temperature < 0.95 and Meta recommends leaving temperature unset
+  if (provider !== 'deepseek' && provider !== 'meta' && temperature !== null && temperature !== undefined) {
     payload.temperature = temperature;
   }
-  if (reasoningEffort) {
-    payload.reasoning_effort = reasoningEffort;
+  // Meta Muse reasoning models always reason and reject reasoning_effort: "none" with HTTP 400
+  const normalizedEffort = provider === 'meta' && reasoningEffort === 'none' ? 'minimal' : reasoningEffort;
+  if (normalizedEffort) {
+    payload.reasoning_effort = normalizedEffort;
+  }
+  if (Number.isInteger(maxCompletionTokens) && maxCompletionTokens > 0) {
+    payload.max_completion_tokens = maxCompletionTokens;
   }
   const data = await fetchLlmJson(`${baseUrl}/chat/completions`, {
     method: 'POST',

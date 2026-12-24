@@ -44,6 +44,7 @@ export function getPublicServersMetadata() {
     optionalKeyEnvName: c.optionalKeyEnvName || null,
     available: Boolean(c.isAvailable()),
     supportsOpen: Boolean(c.supportsOpen),
+    supportedFilters: Array.isArray(c.supportedFilters) ? [...c.supportedFilters] : ['difficulty'],
     rateLimitNote: c.rateLimitNote,
     allowedCitationPatterns: c.allowedCitationPatterns.map((re) => re.source),
   }));

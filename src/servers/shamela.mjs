@@ -144,6 +144,28 @@ export function parseMcpToolError(rawText) {
           message: 'استغرق البحث في المكتبة الشاملة وقتًا أطول من المعتاد؛ جرّب اختصار العبارة أو إعادة المحاولة.',
         };
       }
+      if (errCode === 'invalid_arguments' || Array.isArray(parsed.details?.issues)) {
+        const issues = Array.isArray(parsed.details?.issues)
+          ? parsed.details.issues
+            .slice(0, 4)
+            .map((iss) => {
+              const path = Array.isArray(iss?.path) ? iss.path.join('.') : String(iss?.path || '');
+              const msg = String(iss?.message || '').trim();
+              return path && msg ? `${path}: ${msg}` : (path || msg);
+            })
+            .filter(Boolean)
+            .join('؛ ')
+          : '';
+        const detail = issues || String(parsed.message || '').trim();
+        return {
+          code: 'invalid_arguments',
+          status: 422,
+          retryAfterSec: 0,
+          message: detail
+            ? `معاملات أداة المكتبة الشاملة غير صالحة (${detail.slice(0, 220)}).`
+            : 'معاملات أداة المكتبة الشاملة غير صالحة.',
+        };
+      }
     } catch {
       // Fall through to generic message below
     }
@@ -257,9 +279,11 @@ export async function getMcpTools(signal) {
   return lastKnownTools.tools;
 }
 
+const SHAMELA_HEALTH_TTL_MS = 5 * 60_000;
+
 export async function getShamelaHealth() {
   const url = getShamelaUrl();
-  if (!cachedServerInfo) {
+  if (!cachedServerInfo || Date.now() - cachedServerInfo.checkedAt >= SHAMELA_HEALTH_TTL_MS) {
     try {
       const init = await callShamelaMcpRaw({
         jsonrpc: '2.0',
@@ -276,12 +300,14 @@ export async function getShamelaHealth() {
         title: init.result?.serverInfo?.title || 'المكتبة الشاملة',
         version: init.result?.serverInfo?.version || '8.1.0',
         protocolVersion: init.result?.protocolVersion || '2025-03-26',
+        checkedAt: Date.now(),
       };
     } catch (err) {
       return { ok: false, url, error: normalizeUpstreamError(err).message };
     }
   }
-  return { ...cachedServerInfo, url };
+  const { checkedAt: _checkedAt, ...publicInfo } = cachedServerInfo;
+  return { ...publicInfo, url };
 }
 
 export function classifyAndPlanQuery(rawQuestion, options = {}) {
@@ -467,7 +493,6 @@ export function normalizeFindResponse(structured) {
         title: b.title || opened?.title || '',
         author: b.author || opened?.author || '',
         preview: b.preview || (opened ? opened.text.slice(0, 380) : ''),
-        fullText: opened?.text || null,
         citation: parseCitationMarkdown(b.citation?.markdown) || opened?.citation || null,
         navigation: opened?.navigation || null,
         opened: Boolean(b.opened || opened),
@@ -556,5 +581,6 @@ export const shamelaConnector = {
   rateLimitNote: 'خادم MCP رسمي مجاني للقراءة فقط (يُفضّل التمهّل وتقليص الاستعلامات)',
   allowedCitationPatterns: [SHAMELA_URL_RE],
   supportsOpen: true,
+  supportedFilters: ['difficulty', 'shamelaCategories', 'author', 'work', 'footnotes'],
   systemGuidance: 'للمكتبة الشاملة: استخدم الكلمات العربية المجردة من الأسئلة الطويلة داخل shamela_find، وافصل بين متن المصنّف وحاشية المحقق.',
 };

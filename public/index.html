@@ -6,7 +6,7 @@
     <title>بيت الحكمة — وكيل البحث الأكاديمي العربي الموثّق</title>
     <meta
       name="description"
-      content="بيت الحكمة: وكيل بحث أكاديمي عربي للقراءة فقط عبر المكتبة الشاملة وقواعد البيانات العلمية المفتوحة في ٢١ تخصصًا جامعيًا، مع تحقق حتمي من الإحالات وعرض النص الأصلي مقابل الترجمة."
+      content="بيت الحكمة: وكيل بحث أكاديمي عربي للقراءة فقط عبر ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية، مع تحقق حتمي من الإحالات وعرض النص الأصلي مقابل الترجمة."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261231" />
+    <link rel="stylesheet" href="/styles.css?v=20270105" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -92,15 +92,12 @@
             <div class="welcome-view" id="welcomeView">
               <section class="hero-section" aria-labelledby="heroHeading">
                 <span class="hero-eyebrow">بحث أكاديمي عربي موثّق · للقراءة فقط</span>
-                <h1 class="welcome-title" id="heroHeading">ابحث في التراث والعلوم الحديثة بثقةٍ وهدوء</h1>
+                <h1 class="welcome-title" id="heroHeading">ابحث في العلوم والمعرفة العربية والعالمية بثقةٍ وهدوء</h1>
                 <p class="welcome-subtitle">
-                  اسأل بالعربية عبر <strong>٢١ تخصصًا جامعيًا</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من المكتبة الشاملة وقواعد البيانات العلمية المفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
+                  اسأل بالعربية عبر <strong>١٠ محاور بحثية أكاديمية</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
                 </p>
-                <div class="hero-cta-row">
-                  <button type="button" class="btn btn-primary btn-lg" id="btnHeroCta">ابدأ البحث الآن</button>
-                </div>
                 <div class="welcome-meta" id="welcomeMeta">
-                  <span id="welcomeServersMeta">٢١ تخصصًا — قراءة فقط</span>
+                  <span id="welcomeServersMeta">١٠ محاور بحثية — قراءة فقط</span>
                   <span aria-hidden="true">|</span>
                   <span id="welcomeLlmState">مربوط بمصادر المعرفة المفتوحة</span>
                 </div>
@@ -109,36 +106,36 @@
               <section class="suggestions-section" id="suggestionsSection" aria-labelledby="suggestionsHeading">
                 <div class="section-head">
                   <h2 class="section-title" id="suggestionsHeading">نماذج للبحث</h2>
-                  <p class="section-desc">اختر مسألةً لتجربة التخصصات المختلفة ومقابلة المصادر</p>
+                  <p class="section-desc">اختر مسألةً لتجربة المحاور البحثية ومقابلة المصادر</p>
                 </div>
 
                 <div class="suggestions-list" aria-label="نماذج للبحث">
-                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات" data-specialization="isced-02-sharia">
+                  <button type="button" class="suggestion-row" data-prompt="أثر الميتفورمين على مقاومة الإنسولين" data-specialization="hub-medicine-health">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">الشريعة والدراسات الإسلامية</span>
-                    </span>
-                    <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
-                  </button>
-
-                  <button type="button" class="suggestion-row" data-prompt="أثر الميتفورمين على مقاومة الإنسولين" data-specialization="isced-09-medicine">
-                    <span class="suggestion-top">
-                      <span class="suggestion-label">الطب والصيدلة والمختبرات</span>
+                      <span class="suggestion-label">الطب والصيدلة والعلوم الصحية</span>
                     </span>
                     <span class="suggestion-text">أثر الميتفورمين على مقاومة الإنسولين</span>
                   </button>
 
-                  <button type="button" class="suggestion-row" data-prompt="آلية الانتباه الذاتي في المحولات Transformers" data-specialization="isced-06-computing">
+                  <button type="button" class="suggestion-row" data-prompt="آلية الانتباه الذاتي في المحولات Transformers" data-specialization="hub-computing">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">الحوسبة والذكاء الاصطناعي</span>
+                      <span class="suggestion-label">الحوسبة والذكاء الاصطناعي والأمن السيبراني</span>
                     </span>
-                    <span class="suggestion-text">آلية الانتباه الذاتي في المحولات</span>
+                    <span class="suggestion-text">آلية الانتباه الذاتي في المحوّلات</span>
                   </button>
 
-                  <button type="button" class="suggestion-row" data-prompt="الصكوك الإسلامية والشمول المالي" data-specialization="isced-04-business">
+                  <button type="button" class="suggestion-row" data-prompt="الثقوب البيضاء والانتقال الكمومي في النسبية العامة" data-specialization="hub-math-physics">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">الاقتصاد والتمويل الإسلامي</span>
+                      <span class="suggestion-label">الرياضيات والفيزياء والفلك</span>
                     </span>
-                    <span class="suggestion-text">الصكوك الإسلامية والشمول المالي</span>
+                    <span class="suggestion-text">الثقوب البيضاء والانتقال الكمومي</span>
+                  </button>
+
+                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات" data-specialization="hub-sharia">
+                    <span class="suggestion-top">
+                      <span class="suggestion-label">الشريعة والدراسات الإسلامية والقرآن</span>
+                    </span>
+                    <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
                   </button>
                 </div>
               </section>
@@ -150,11 +147,11 @@
                 </div>
                 <div class="principle-item">
                   <h3 class="principle-title">الأصل والترجمة جنبًا إلى جنب</h3>
-                  <p class="principle-desc">افتح مقعد القراءة للمتن وحاشية المحقق في الشاملة، أو للترجمة العربية مقابل النص الأصلي.</p>
+                  <p class="principle-desc">افتح مقعد القراءة للترجمة العربية مقابل النص الأصلي في الأبحاث الأجنبية، أو للمتن وحاشية المحقق في كتب التراث.</p>
                 </div>
                 <div class="principle-item">
-                  <h3 class="principle-title">تخصصات وهياكل مخصّصة</h3>
-                  <p class="principle-desc">اختر من ٢١ تخصصًا جامعيًا أو احفظ هيكل خوادمك المستقل محليًا في متصفحك.</p>
+                  <h3 class="principle-title">محاور وهياكل مخصّصة</h3>
+                  <p class="principle-desc">اختر من ١٠ محاور بحثية أكاديمية أو احفظ هيكل خوادمك المستقل محليًا في متصفحك.</p>
                 </div>
               </section>
             </div>
@@ -209,9 +206,12 @@
                       id="btnFieldToggle"
                       data-field="body"
                       title="التبديل بين البحث في متن الكتب أو في حواشي المحققين"
+                      hidden
                     >
                       <span id="fieldLabel">المتن</span>
                     </button>
+
+                    <span class="session-memory-badge" id="sessionMemoryBadge" hidden></span>
                   </div>
 
                   <button
@@ -235,27 +235,52 @@
                   </button>
                 </div>
 
-                <!-- Mode A: 21 ISCED-F Specializations -->
-                <div id="scopeTabDomain" class="scope-pane">
-                  <div class="scope-field">
-                    <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
-                    <select id="specializationSelect">
-                      <option value="">الوضع الافتراضي: المكتبة الشاملة فقط</option>
-                    </select>
+                <div class="scope-body">
+                  <!-- Mode A: 10 ISCED-F Academic Hubs -->
+                  <div id="scopeTabDomain" class="scope-pane">
+                    <div class="scope-field">
+                      <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
+                      <select id="specializationSelect">
+                        <option value="hub-education-general">00–01 — التربية والمناهج والبحث الأكاديمي العام (الافتراضي)</option>
+                      </select>
+                    </div>
+
+                    <div class="domain-servers-list" id="domainServersSummary" hidden></div>
+                    <p class="domain-coverage-note" id="domainCoverageNote" hidden></p>
                   </div>
 
-                  <div class="domain-servers-list" id="domainServersSummary" hidden></div>
-                  <p class="domain-coverage-note" id="domainCoverageNote" hidden></p>
+                  <!-- Mode B: Independent Custom Server Stack -->
+                  <div id="scopeTabCustom" class="scope-pane" hidden>
+                    <div class="custom-stack-head">
+                      <span class="custom-stack-desc">اختر أي توليفة مستقلة من الخوادم المفحوصة بغض النظر عن التخصص:</span>
+                      <span class="custom-stack-count" id="customServerCount">٠ / ٥</span>
+                    </div>
+                    <p class="custom-stack-hint" id="customStackHint" hidden></p>
+                    <div class="custom-server-groups" id="customServersList"></div>
 
-                  <div class="scope-grid" id="shamelaScopeFields">
-                    <div class="scope-field">
-                      <label for="categorySelect">القسم العلمي في الشاملة (٤٠ قسمًا)</label>
+                    <div class="saved-stacks-bar">
+                      <input
+                        id="customStackNameInput"
+                        type="text"
+                        maxlength="48"
+                        placeholder="اسم الهيكل (مثل: الفقه الطبي)"
+                        aria-label="اسم هيكل الخوادم المخصّص"
+                      />
+                      <button type="button" class="btn btn-secondary btn-sm" id="btnSaveStack">حفظ الهيكل</button>
+                    </div>
+                    <div class="saved-stacks-list" id="savedStacksList"></div>
+                  </div>
+
+                  <!-- Shared Capability-Driven Filter Fields -->
+                  <div class="scope-grid scope-fields-section" id="scopeFields">
+                    <div class="scope-field" id="categoryField" hidden>
+                      <label for="categorySelect" id="categoryLabel">القسم العلمي في الشاملة (٤٠ قسمًا)</label>
                       <select id="categorySelect">
                         <option value="">جميع الأقسام (٤٠ قسمًا)</option>
                       </select>
                     </div>
 
-                    <div class="scope-field">
+                    <div class="scope-field" id="difficultyField">
                       <label for="difficultySelect">عمق البحث</label>
                       <select id="difficultySelect">
                         <option value="auto">تلقائي</option>
@@ -265,38 +290,16 @@
                       </select>
                     </div>
 
-                    <div class="scope-field">
-                      <label for="authorInput">مؤلف محدد في الشاملة (اختياري)</label>
-                      <input id="authorInput" type="text" placeholder="مثل: ابن تيمية، السيوطي…" />
+                    <div class="scope-field" id="authorField">
+                      <label for="authorInput" id="authorLabel">مؤلف أو باحث محدد (اختياري)</label>
+                      <input id="authorInput" type="text" placeholder="مثل: Einstein، Bardeen، Hinton…" />
                     </div>
 
-                    <div class="scope-field">
-                      <label for="bookInput">كتاب محدد في الشاملة (اختياري)</label>
-                      <input id="bookInput" type="text" placeholder="مثل: لسان العرب، المغني…" />
+                    <div class="scope-field" id="bookField">
+                      <label for="bookInput" id="bookLabel">كتاب أو مصدر محدد (اختياري)</label>
+                      <input id="bookInput" type="text" placeholder="مثل: Physical Review D، Nature…" />
                     </div>
                   </div>
-                </div>
-
-                <!-- Mode B: Independent Custom Server Stack -->
-                <div id="scopeTabCustom" class="scope-pane" hidden>
-                  <div class="custom-stack-head">
-                    <span class="custom-stack-desc">اختر أي توليفة مستقلة من الخوادم المفحوصة بغض النظر عن التخصص:</span>
-                    <span class="custom-stack-count" id="customServerCount">٠ / ٥</span>
-                  </div>
-                  <p class="custom-stack-hint" id="customStackHint" hidden></p>
-                  <div class="custom-server-groups" id="customServersList"></div>
-
-                  <div class="saved-stacks-bar">
-                    <input
-                      id="customStackNameInput"
-                      type="text"
-                      maxlength="48"
-                      placeholder="اسم الهيكل (مثل: الفقه الطبي)"
-                      aria-label="اسم هيكل الخوادم المخصّص"
-                    />
-                    <button type="button" class="btn btn-secondary btn-sm" id="btnSaveStack">حفظ الهيكل</button>
-                  </div>
-                  <div class="saved-stacks-list" id="savedStacksList"></div>
                 </div>
 
                 <div class="scope-actions">
@@ -306,7 +309,7 @@
               </div>
 
               <p class="composer-disclaimer" id="composerDisclaimer">
-                أدوات الشاملة وسيلة للبحث والتوثيق لا للفتوى · افتح صفحة المصدر وتحقق من السياق قبل الاعتماد
+                أداة بحث أكاديمي موثّقة بالقراءة فقط · راجع المصدر الأصلي وتحقق من السياق والأرقام قبل الاعتماد العلمي
               </p>
             </div>
           </div>
@@ -356,6 +359,7 @@
               <span id="readerLoadingText">يفتح الصفحة من المصدر…</span>
             </div>
             <article class="reader-prose" id="readerProse"></article>
+            <button type="button" class="btn btn-secondary btn-sm reader-more-btn" id="btnReaderMore" hidden>تحميل بقية الصفحة</button>
             <article class="reader-prose reader-footnotes" id="readerFootnotes" hidden></article>
             <article class="reader-prose" id="readerTranslated" hidden></article>
             <article class="reader-prose reader-footnotes" id="readerExtNotes" hidden></article>
@@ -388,12 +392,12 @@
         <div class="modal-card" role="dialog" aria-labelledby="llmModalTitle" aria-modal="true">
           <h2 class="modal-title" id="llmModalTitle">تفعيل البحث والترجمة الموثّقة</h2>
           <p class="modal-text" id="llmModalIntro">
-            لم يُضبط مفتاح <code>DEEPSEEK_API_KEY</code> على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم لتفعيل البحث الأكاديمي والترجمة:
+            لم يُضبط مفتاح مزوّد الذكاء الاصطناعي على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم لتفعيل البحث الأكاديمي والترجمة:
           </p>
           <ul class="modal-list">
-            <li><code>LLM_PROVIDER=deepseek</code> (الافتراضي: <code>https://api.deepseek.com</code>)</li>
-            <li><code>DEEPSEEK_API_KEY=***</code> (يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
-            <li><code>LLM_MODEL=deepseek-flash</code> أو <code>deepseek-v4-pro</code></li>
+            <li><code>LLM_PROVIDER=deepseek</code> أو <code>meta</code> أو <code>openai</code> أو <code>gemini</code> أو <code>anthropic</code> أو <code>compatible</code></li>
+            <li><code>LLM_API_KEY=***</code> (أو مفتاح المزوّد مثل <code>DEEPSEEK_API_KEY=***</code> أو <code>META_API_KEY=***</code> / <code>MODEL_API_KEY=***</code>؛ يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
+            <li><code>LLM_MODEL=deepseek-flash</code> أو <code>muse-ember-1.1</code> (أو النموذج المعتمد لدى مزوّدك)</li>
             <li>لترجمة بنموذج منفصل: <code>TRANSLATION_PROVIDER</code> و<code>TRANSLATION_MODEL</code> و<code>TRANSLATION_API_KEY</code></li>
           </ul>
           <div class="modal-actions">
@@ -407,11 +411,11 @@
         <div class="modal-card" role="dialog" aria-labelledby="aboutModalTitle" aria-modal="true">
           <h2 class="modal-title" id="aboutModalTitle">عن بيت الحكمة</h2>
           <p class="modal-text">
-            <strong>بيت الحكمة</strong> وكيل بحث أكاديمي عربي يعمل بوضع <strong>القراءة فقط</strong> عبر المكتبة الشاملة (<code>mcp.shamela.ws</code>) وقواعد البيانات العلمية المفتوحة في ٢١ تخصصًا جامعيًا (ISCED-F).
+            <strong>بيت الحكمة</strong> وكيل بحث أكاديمي عربي يعمل بوضع <strong>القراءة فقط</strong> عبر ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية (ISCED-F).
           </p>
           <ul class="modal-list">
             <li>يتحقق حتميًا من كل رابط وإحالة مقابل القوائم البيضاء لكل خادم وسجلات الأدوات الفعلية.</li>
-            <li>يفصل <strong>المتن</strong> عن <strong>حاشية المحقق</strong> في الشاملة، ويعرض <strong>الترجمة العربية</strong> مقابل <strong>النص الأصلي</strong> في المصادر الأجنبية.</li>
+            <li>يعرض <strong>الترجمة العربية</strong> مقابل <strong>النص الأصلي</strong> في المصادر الأجنبية، ويفصل <strong>المتن</strong> عن <strong>حاشية المحقق</strong> في كتب التراث.</li>
             <li>يتيح بناء <strong>هيكل خوادم مخصّص</strong> مستقل عن التخصص وحفظه محليًا في متصفحك فقط.</li>
           </ul>
           <div class="modal-actions">
@@ -424,6 +428,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20261231"></script>
+    <script type="module" src="/app.js?v=20270105"></script>
   </body>
 </html>

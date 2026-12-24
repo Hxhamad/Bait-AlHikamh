@@ -49,6 +49,15 @@ export function resolveConnectorBaseUrl(envVar, defaultUrl) {
   return defaultUrl.replace(/\/$/, '');
 }
 
+function parseDailyCap(raw, fallback) {
+  if (raw === undefined || raw === null) return fallback;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return fallback;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.floor(n);
+}
+
 export function getServerConfig() {
   loadEnvOnce();
   return {
@@ -56,8 +65,8 @@ export function getServerConfig() {
     HOST: process.env.HOST || '127.0.0.1',
     TRUST_PROXY: process.env.TRUST_PROXY === 'true',
     APP_ACCESS_TOKEN: process.env.APP_ACCESS_TOKEN || '',
-    DAILY_HYBRID_LIMIT: Math.max(0, Number(process.env.DAILY_HYBRID_LIMIT ?? 200)),
-    DAILY_TRANSLATE_LIMIT: Math.max(0, Number(process.env.DAILY_TRANSLATE_LIMIT ?? 300)),
+    DAILY_HYBRID_LIMIT: parseDailyCap(process.env.DAILY_HYBRID_LIMIT, 200),
+    DAILY_TRANSLATE_LIMIT: parseDailyCap(process.env.DAILY_TRANSLATE_LIMIT, 300),
     MAX_QUESTION_CHARS: 1000,
     MAX_ACTIVE_SERVERS,
     ALLOWED_ORIGINS: new Set(
@@ -72,18 +81,27 @@ export function getServerConfig() {
   };
 }
 
+function getProviderApiKeyMap() {
+  return {
+    deepseek: (process.env.DEEPSEEK_API_KEY || '').trim(),
+    meta: (process.env.META_API_KEY || process.env.MODEL_API_KEY || '').trim(),
+    openai: (process.env.OPENAI_API_KEY || '').trim(),
+    gemini: (process.env.GEMINI_API_KEY || '').trim(),
+    anthropic: (process.env.ANTHROPIC_API_KEY || '').trim(),
+  };
+}
+
 export function getLlmConfig() {
   loadEnvOnce();
   const provider = (process.env.LLM_PROVIDER || 'deepseek').toLowerCase();
-  const apiKey =
-    process.env.LLM_API_KEY ||
-    process.env.DEEPSEEK_API_KEY ||
-    process.env.OPENAI_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    '';
+  const providerKeys = getProviderApiKeyMap();
+  const explicitKey = (process.env.LLM_API_KEY || '').trim();
+  const apiKey = explicitKey
+    || providerKeys[provider]
+    || (provider === 'compatible' ? (providerKeys.deepseek || providerKeys.meta || providerKeys.openai || '') : '');
   const defaultModels = {
     deepseek: 'deepseek-flash',
+    meta: 'muse-ember-1.1',
     openai: 'gpt-4.1-mini',
     gemini: 'gemini-2.5-flash',
     anthropic: 'claude-sonnet-4-5',
@@ -91,21 +109,26 @@ export function getLlmConfig() {
   };
   const defaultBaseUrls = {
     deepseek: 'https://api.deepseek.com',
+    meta: 'https://api.meta.ai/v1',
     openai: 'https://api.openai.com/v1',
     compatible: 'https://api.deepseek.com',
   };
   const model = process.env.LLM_MODEL || defaultModels[provider] || defaultModels.deepseek;
   const baseUrl = (process.env.LLM_BASE_URL || defaultBaseUrls[provider] || 'https://api.deepseek.com').replace(/\/$/, '');
-  return { provider, configured: Boolean(apiKey), apiKey, model, baseUrl };
+  const reasoningEffort = (process.env.LLM_REASONING_EFFORT || '').trim();
+  return { provider, configured: Boolean(apiKey), apiKey, model, baseUrl, reasoningEffort };
 }
 
 export function getTranslationConfig() {
   loadEnvOnce();
   const base = getLlmConfig();
+  const providerKeys = getProviderApiKeyMap();
   const provider = (process.env.TRANSLATION_PROVIDER || base.provider).toLowerCase();
-  const apiKey = process.env.TRANSLATION_API_KEY || base.apiKey;
+  const apiKey = (process.env.TRANSLATION_API_KEY || '').trim()
+    || (provider === base.provider ? base.apiKey : (providerKeys[provider] || ''));
   const defaultModels = {
     deepseek: 'deepseek-flash',
+    meta: 'muse-ember-1.1',
     openai: 'gpt-4.1-mini',
     gemini: 'gemini-2.5-flash',
     anthropic: 'claude-sonnet-4-5',
@@ -113,6 +136,7 @@ export function getTranslationConfig() {
   };
   const defaultBaseUrls = {
     deepseek: 'https://api.deepseek.com',
+    meta: 'https://api.meta.ai/v1',
     openai: 'https://api.openai.com/v1',
     compatible: base.baseUrl,
   };
