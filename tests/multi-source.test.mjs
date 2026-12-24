@@ -805,6 +805,6 @@ test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
   assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3'], `styles.css must use strictly #F4EFE3 and #151412, found: ${hexColors.join(', ')}`);
 
-  assert.match(html, /\/styles\.css\?v=20261231/);
-  assert.match(html, /\/app\.js\?v=20261231/);
+  assert.match(html, /\/styles\.css\?v=20270101/);
+  assert.match(html, /\/app\.js\?v=20270101/);
 });

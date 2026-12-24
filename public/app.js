@@ -46,6 +46,7 @@ const state = {
     citation: null,
     navigation: {},
     body: '',
+    bodyNextCursor: null,
     footnotes: '',
     extNotes: '',
     originalText: '',
@@ -63,6 +64,8 @@ const state = {
 const $ = (id) => document.getElementById(id);
 const els = {
   appShell: $('appShell'),
+  topbar: $('topbar'),
+  composerDock: $('composerDock'),
   connectionHint: $('connectionHint'),
   welcomeServersMeta: $('welcomeServersMeta'),
   welcomeLlmState: $('welcomeLlmState'),
@@ -123,6 +126,7 @@ const els = {
   readerPageNav: $('readerPageNav'),
   btnPrevPage: $('btnPrevPage'),
   btnNextPage: $('btnNextPage'),
+  btnReaderMore: $('btnReaderMore'),
   readerLoading: $('readerLoading'),
   readerLoadingText: $('readerLoadingText'),
   readerProse: $('readerProse'),
@@ -143,7 +147,6 @@ const els = {
   navExamples: $('navExamples'),
   navHistory: $('navHistory'),
   navAbout: $('navAbout'),
-  btnHeroCta: $('btnHeroCta'),
   suggestionsSection: $('suggestionsSection'),
   footerAbout: $('footerAbout'),
   footerHistory: $('footerHistory'),
@@ -187,6 +190,12 @@ function isUrlAllowedByServer(url, serverId = '') {
     ? [state.serverMap.get(serverId)].filter(Boolean)
     : state.servers;
   for (const srv of serversToCheck) {
+    if (Array.isArray(srv._compiledPatterns)) {
+      for (const re of srv._compiledPatterns) {
+        if (re.test(candidate)) return true;
+      }
+      continue;
+    }
     for (const pat of srv.allowedCitationPatterns || []) {
       try {
         if (new RegExp(pat).test(candidate)) return true;
@@ -433,11 +442,70 @@ function loadSessions() {
   renderHistory();
 }
 
+function compactTurnForStorage(turn) {
+  if (!turn || typeof turn !== 'object') return turn;
+  const compactEv = (ev) => {
+    if (!ev || typeof ev !== 'object') return ev;
+    const copy = { ...ev };
+    if (copy.originalTitle && copy.originalTitle === copy.title) delete copy.originalTitle;
+    if (copy.originalText && copy.originalText === copy.text) {
+      copy.originalText = String(copy.originalText).slice(0, 3500);
+      delete copy.text;
+    } else {
+      if (typeof copy.originalText === 'string' && copy.originalText.length > 3500) {
+        copy.originalText = copy.originalText.slice(0, 3500);
+      }
+      if (typeof copy.text === 'string' && copy.text.length > 3500) {
+        copy.text = copy.text.slice(0, 3500);
+      }
+    }
+    return copy;
+  };
+  return {
+    ...turn,
+    evidenceSources: Array.isArray(turn.evidenceSources) ? turn.evidenceSources.map(compactEv) : turn.evidenceSources,
+    layers: Array.isArray(turn.layers)
+      ? turn.layers.map((layer) => ({
+        ...layer,
+        items: Array.isArray(layer.items)
+          ? layer.items.map(({ fullText: _fullText, ...rest }) => rest)
+          : [],
+      }))
+      : turn.layers,
+  };
+}
+
 function saveSessions() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.sessions.slice(0, 30)));
-  } catch {}
+  const compacted = state.sessions.slice(0, 30).map(compactTurnForStorage);
+  let saved = false;
+  let trimmed = false;
+  for (let limit = compacted.length; limit >= 1; limit -= Math.max(1, Math.floor(limit / 3))) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(compacted.slice(0, limit)));
+      saved = true;
+      if (limit < compacted.length) {
+        state.sessions = state.sessions.slice(0, limit);
+        trimmed = true;
+      }
+      break;
+    } catch {
+      // Retry with fewer oldest sessions on quota pressure
+    }
+  }
+  if (trimmed) {
+    showToast('تم تفريغ أقدم الجلسات لإفساح مساحة في التخزين المحلي');
+  } else if (!saved && compacted.length > 0) {
+    showToast('تعذّر حفظ الجلسة: مساحة التخزين المحلي ممتلئة');
+  }
   renderHistory();
+}
+
+function updateScopePanelMaxHeight() {
+  if (!els.topbar || !els.composerDock) return;
+  const topBottom = els.topbar.getBoundingClientRect().bottom;
+  const dockTop = els.composerDock.getBoundingClientRect().top;
+  const avail = Math.max(180, Math.floor(dockTop - topBottom - 18));
+  document.documentElement.style.setProperty('--scope-max-h', `${avail}px`);
 }
 
 function ensureSession(firstQuestion) {
@@ -483,7 +551,7 @@ function renderHistory() {
 }
 
 // ============================================================
-// Scope / 21 Specializations / Independent Custom Server Stack
+// Scope / Research Hubs / Independent Custom Server Stack
 // ============================================================
 function getActiveServerIds() {
   if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
@@ -507,10 +575,8 @@ function updateDisclaimer() {
     return;
   }
   const ids = new Set(getActiveServerIds());
-  if (ids.has('pubmed') || ids.has('europepmc') || ids.has('clinicaltrials') || ids.has('openfda') || ids.has('who_gho')) {
+  if (ids.has('europepmc') || ids.has('clinicaltrials') || ids.has('openfda')) {
     els.composerDisclaimer.textContent = 'المحتوى الطبي لأغراض البحث الأكاديمي فقط وليس تشخيصًا أو وصفًا علاجيًا · راجع المصادر الأولية والمختصين';
-  } else if (ids.has('courtlistener')) {
-    els.composerDisclaimer.textContent = 'المحتوى القانوني لأغراض البحث الأكاديمي المقارن فقط وليس استشارةً قانونيةً · تحقّق من النصوص الرسمية';
   } else if (ids.has('shamela') || ids.has('quran_mcp')) {
     els.composerDisclaimer.textContent = DEFAULT_SHAMELA_DISCLAIMER;
   } else {
@@ -546,6 +612,12 @@ function renderDomainSummary() {
 }
 
 function renderCustomServersList() {
+  const prevScrollTop = els.scopeTabCustom ? els.scopeTabCustom.scrollTop : 0;
+  const activeEl = document.activeElement;
+  const focusedServerId = activeEl && els.customServersList.contains(activeEl) && activeEl.type === 'checkbox'
+    ? activeEl.value
+    : null;
+
   els.customServerCount.textContent = `${toArabicDigits(state.customServerIds.length)} / ${toArabicDigits(state.maxActiveServers)}`;
   const groups = new Map();
   for (const srv of state.servers) {
@@ -554,6 +626,7 @@ function renderCustomServersList() {
     groups.get(g).push(srv);
   }
   els.customServersList.innerHTML = '';
+  let checkboxToFocus = null;
   for (const [groupName, list] of groups.entries()) {
     const section = document.createElement('div');
     section.className = 'custom-server-group';
@@ -572,6 +645,7 @@ function renderCustomServersList() {
       cb.checked = checked;
       cb.disabled = disabled;
       cb.value = srv.id;
+      if (focusedServerId === srv.id) checkboxToFocus = cb;
       cb.addEventListener('change', () => {
         if (cb.checked) {
           if (state.customServerIds.length >= state.maxActiveServers) {
@@ -593,7 +667,9 @@ function renderCustomServersList() {
       });
 
       const textWrap = document.createElement('span');
-      const statusText = disabled ? `يتطلب ${srv.envKeyName}` : (srv.transport === 'mcp' ? 'MCP · قراءة فقط' : 'REST · مفتوح');
+      const statusText = disabled
+        ? 'غير مفعّل حاليًا'
+        : (srv.transport === 'mcp' ? 'مباشر · قراءة فقط' : 'مصدر أكاديمي مفتوح');
       textWrap.innerHTML = `<strong>${escapeHtml(srv.nameAr)}</strong><span class="custom-server-meta">${escapeHtml(statusText)}</span>`;
       label.appendChild(cb);
       label.appendChild(textWrap);
@@ -602,6 +678,8 @@ function renderCustomServersList() {
     section.appendChild(grid);
     els.customServersList.appendChild(section);
   }
+  if (els.scopeTabCustom) els.scopeTabCustom.scrollTop = prevScrollTop;
+  if (checkboxToFocus) checkboxToFocus.focus({ preventScroll: true });
 }
 
 function renderSavedStacks() {
@@ -653,17 +731,27 @@ function switchScopeTab(mode) {
   savePrefs();
   renderDomainSummary();
   renderActiveFilters();
+  if (!els.scopePanel.hidden) updateScopePanelMaxHeight();
 }
 
 function getOptions() {
+  const shamelaOn = isShamelaActive();
   const catVal = els.categorySelect.value;
-  const opts = {
-    field: state.field,
-    difficulty: els.difficultySelect.value || 'auto',
-    category_ids: catVal ? [Number(catVal)] : [],
-    author_query: els.authorInput.value.trim(),
-    book_query: els.bookInput.value.trim(),
-  };
+  const opts = shamelaOn
+    ? {
+      field: state.field,
+      difficulty: els.difficultySelect.value || 'auto',
+      category_ids: catVal ? [Number(catVal)] : [],
+      author_query: els.authorInput.value.trim(),
+      book_query: els.bookInput.value.trim(),
+    }
+    : {
+      field: 'body',
+      difficulty: 'auto',
+      category_ids: [],
+      author_query: '',
+      book_query: '',
+    };
   if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
     opts.serverIds = [...state.customServerIds];
   } else if (state.specialization) {
@@ -693,7 +781,7 @@ function renderActiveFilters() {
     const spec = state.specializations.find((s) => s.id === state.specialization);
     if (spec) {
       chips.push({
-        label: `التخصص: ${spec.nameAr}`,
+        label: `المحور: ${spec.nameAr}`,
         clear: () => {
           state.specialization = '';
           els.specializationSelect.value = '';
@@ -731,6 +819,7 @@ function renderActiveFilters() {
   if (!chips.length) {
     els.activeFilters.hidden = true;
     els.activeFilters.innerHTML = '';
+    if (!els.scopePanel.hidden) updateScopePanelMaxHeight();
     return;
   }
   els.activeFilters.hidden = false;
@@ -747,6 +836,7 @@ function renderActiveFilters() {
     span.appendChild(x);
     els.activeFilters.appendChild(span);
   }
+  if (!els.scopePanel.hidden) updateScopePanelMaxHeight();
 }
 
 function setField(field) {
@@ -1315,6 +1405,7 @@ function switchReaderTab(tab) {
   els.readerTranslated.hidden = tab !== 'translated';
   els.readerExtNotes.hidden = tab !== 'ext-notes';
   els.readerParallel.hidden = tab !== 'parallel';
+  updateReaderMoreButton();
 
   if (tab === 'original') {
     els.readerProse.textContent = state.reader.originalText || state.reader.body || 'لا يوجد نص متاح.';
@@ -1422,6 +1513,12 @@ async function readApiJson(res) {
   }
 }
 
+function updateReaderMoreButton() {
+  if (!els.btnReaderMore) return;
+  const show = state.reader.mode === 'shamela' && state.reader.tab === 'body' && Boolean(state.reader.bodyNextCursor);
+  els.btnReaderMore.hidden = !show;
+}
+
 async function openReader({ book_id, page_id, title = '', author = '', citation = null, initialTab = 'body' }) {
   cancelReaderRequests();
   const seq = state.reader.requestSeq;
@@ -1434,7 +1531,9 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
   state.reader.page_id = page_id;
   state.reader.serverId = 'shamela';
   state.reader.lang = 'ar';
+  state.reader.author = author || '';
   state.reader.citation = citation;
+  state.reader.bodyNextCursor = null;
   state.reader.extNotes = '';
   state.reader.evRef = null;
   state.reader.domainId = '';
@@ -1443,12 +1542,13 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
   els.readerDrawer.hidden = false;
   els.readerBookTitle.classList.remove('ltr-prose');
   els.readerBookTitle.textContent = title || 'صفحة المصدر';
-  els.readerEyebrow.textContent = author ? `مقعد القراءة · ${author}` : 'مقعد القراءة';
+  els.readerEyebrow.textContent = state.reader.author ? `مقعد القراءة · ${state.reader.author}` : 'مقعد القراءة';
   els.readerCitationLine.textContent = citation?.label || `المعرف: ${toArabicDigits(book_id)} / ${toArabicDigits(page_id)}`;
   els.readerExternalLink.hidden = false;
   els.readerExternalLink.href = safeShamelaUrl(citation?.url, book_id, page_id);
   els.readerProse.textContent = '';
   els.readerFootnotes.textContent = '';
+  if (els.btnReaderMore) els.btnReaderMore.hidden = true;
   els.readerLoadingText.textContent = 'يفتح الصفحة من المكتبة الشاملة…';
   els.readerLoading.hidden = false;
   els.btnPrevPage.disabled = true;
@@ -1469,6 +1569,7 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
     state.reader.citation = data.citation || citation;
     state.reader.navigation = data.navigation || {};
     state.reader.body = data.body || '';
+    state.reader.bodyNextCursor = data.body_next_cursor || null;
     state.reader.footnotes = data.footnotes || '';
 
     const citLabel = state.reader.citation?.label || '';
@@ -1479,6 +1580,7 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
     els.readerExternalLink.href = safeShamelaUrl(state.reader.citation?.url, book_id, page_id);
 
     els.readerProse.textContent = state.reader.body || 'لا يوجد نص في متن هذه الصفحة.';
+    updateReaderMoreButton();
     if (state.reader.footnotes) {
       els.readerFootnotes.classList.remove('footnotes-empty');
       els.readerFootnotes.textContent = state.reader.footnotes;
@@ -1502,6 +1604,44 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
   }
 }
 
+async function loadMoreReaderBody() {
+  if (state.reader.mode !== 'shamela' || !state.reader.bodyNextCursor || !els.btnReaderMore) return;
+  const seq = state.reader.requestSeq;
+  const cursor = state.reader.bodyNextCursor;
+  els.btnReaderMore.disabled = true;
+  els.btnReaderMore.textContent = 'جارٍ تحميل بقية الصفحة…';
+  try {
+    const res = await fetch('/api/open-page', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        book_id: state.reader.book_id,
+        page_id: state.reader.page_id,
+        includeFootnotes: false,
+        cursor,
+      }),
+    });
+    const data = await readApiJson(res);
+    if (seq !== state.reader.requestSeq) return;
+    if (!res.ok) throw new Error(data.error || 'تعذّر تحميل بقية الصفحة');
+    const extra = String(data.body || '');
+    if (extra) {
+      state.reader.body = `${state.reader.body}\n\n${extra}`;
+      els.readerProse.textContent = state.reader.body;
+    }
+    state.reader.bodyNextCursor = data.body_next_cursor || null;
+    updateReaderMoreButton();
+  } catch (err) {
+    if (seq !== state.reader.requestSeq) return;
+    showToast(friendlyErrorMessage(err));
+  } finally {
+    if (els.btnReaderMore) {
+      els.btnReaderMore.disabled = false;
+      els.btnReaderMore.textContent = 'تحميل بقية الصفحة';
+    }
+  }
+}
+
 async function openAcademicReader(ev, domainId = '') {
   cancelReaderRequests();
   const seq = state.reader.requestSeq;
@@ -1515,6 +1655,7 @@ async function openAcademicReader(ev, domainId = '') {
   state.reader.author = ev.author || '';
   state.reader.lang = ev.lang || 'en';
   state.reader.citation = ev.citation || null;
+  state.reader.bodyNextCursor = null;
   state.reader.originalText = ev.originalText || ev.text || '';
   state.reader.translatedText = ev._translatedText || '';
   state.reader.translatedTitle = ev._translatedTitle || '';
@@ -1523,6 +1664,7 @@ async function openAcademicReader(ev, domainId = '') {
   state.reader.extNotes = String(ev.footnotes || '').trim();
 
   configureReaderTabsForMode('external');
+  if (els.btnReaderMore) els.btnReaderMore.hidden = true;
   els.readerDrawer.hidden = false;
   els.readerBookTitle.classList.toggle('ltr-prose', state.reader.lang !== 'ar');
   els.readerBookTitle.textContent = state.reader.title || 'مصدر أكاديمي';
@@ -1554,13 +1696,37 @@ async function openAcademicReader(ev, domainId = '') {
       if (seq !== state.reader.requestSeq) return;
       if (res.ok) {
         let changed = false;
-        if (data.originalText) {
-          state.reader.originalText = data.originalText;
+        const incomingText = String(data.originalText || '');
+        if (incomingText) {
+          const prevText = state.reader.originalText || '';
+          const textExpanded = incomingText !== prevText && incomingText.length > prevText.length + 120;
+          state.reader.originalText = incomingText;
+          if (textExpanded) {
+            ev.originalText = incomingText;
+            state.reader.translatedText = '';
+            state.reader.translatedTitle = '';
+            ev._translatedText = '';
+            ev._translatedTitle = '';
+            changed = true;
+            if (state.reader.tab === 'translated' || state.reader.tab === 'parallel') {
+              void loadReaderTranslation();
+            }
+          }
           if (state.reader.tab === 'original') {
             els.readerProse.textContent = state.reader.originalText;
           } else if (state.reader.tab === 'parallel') {
             els.readerParallelOrig.textContent = state.reader.originalText;
           }
+        }
+        if (data.author && !ev.author) {
+          ev.author = data.author;
+          state.reader.author = data.author;
+          changed = true;
+          els.readerEyebrow.textContent = `${ev.serverNameAr || ev.serverId} · ${ev.author}`;
+        }
+        if (data.year && !ev.year) {
+          ev.year = data.year;
+          changed = true;
         }
         if (data.title) {
           state.reader.originalTitle = data.originalTitle || data.title;
@@ -1830,67 +1996,137 @@ async function handleSubmit(questionText) {
 // ============================================================
 // Boot & Event Wiring
 // ============================================================
+const LEGACY_SERVER_ALIASES = {
+  pubmed: 'europepmc',
+  crossref: 'openaire',
+};
+
+async function fetchJsonSafeClient(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 async function initBootData() {
-  try {
-    const [hRes, cRes, spRes, srvRes] = await Promise.all([
-      fetch('/api/health'),
-      fetch('/api/categories'),
-      fetch('/api/specializations'),
-      fetch('/api/servers'),
-    ]);
-    const health = await hRes.json();
-    const catData = await cRes.json();
-    const spData = await spRes.json();
-    const srvData = await srvRes.json();
+  const [healthRes, catRes, spRes, srvRes] = await Promise.allSettled([
+    fetchJsonSafeClient('/api/health'),
+    fetchJsonSafeClient('/api/categories'),
+    fetchJsonSafeClient('/api/specializations'),
+    fetchJsonSafeClient('/api/servers'),
+  ]);
+  const health = healthRes.status === 'fulfilled' ? healthRes.value : null;
+  const catData = catRes.status === 'fulfilled' ? catRes.value : null;
+  const spData = spRes.status === 'fulfilled' ? spRes.value : null;
+  const srvData = srvRes.status === 'fulfilled' ? srvRes.value : null;
 
-    state.categories = catData?.categories || [];
-    state.specializations = spData?.specializations || [];
-    state.servers = srvData?.servers || [];
-    state.maxActiveServers = Number(srvData?.maxActiveServers || health?.maxActiveServers || 5);
-    state.serverMap = new Map(state.servers.map((s) => [s.id, s]));
+  state.categories = catData?.categories || [];
+  state.specializations = spData?.specializations || [];
+  const specAliases = spData?.aliases && typeof spData.aliases === 'object' ? spData.aliases : {};
+  state.servers = (srvData?.servers || []).map((srv) => ({
+    ...srv,
+    _compiledPatterns: (srv.allowedCitationPatterns || []).flatMap((pat) => {
+      try {
+        return [new RegExp(pat)];
+      } catch {
+        return [];
+      }
+    }),
+  }));
+  state.maxActiveServers = Number(srvData?.maxActiveServers || health?.maxActiveServers || 5);
+  state.serverMap = new Map(state.servers.map((s) => [s.id, s]));
 
-    if (els.welcomeServersMeta) {
-      const avail = health?.availableServersCount ?? state.servers.filter((s) => s.available).length;
-      els.welcomeServersMeta.textContent = `${toArabicDigits(state.specializations.length || 21)} تخصصًا — ${toArabicDigits(avail)} خادمًا متاحًا للقراءة فقط`;
-    }
-    if (health?.shamela?.ok) {
-      els.connectionHint.textContent = `متصل بـ ${health.shamela.title || 'الشاملة'} و${toArabicDigits(health.availableServersCount || 0)} خادمًا · للقراءة فقط`;
-    } else {
-      els.connectionHint.textContent = 'تعذّر الوصول المؤقت إلى خادم الشاملة';
-    }
-    els.welcomeLlmState.textContent = health?.llm?.configured
-      ? `جاهز للبحث الموثّق (${health.llm.provider || 'deepseek'})`
+  if (!catData && !spData && !srvData) {
+    els.connectionHint.textContent = 'الوسيط المحلي غير متصل';
+    return;
+  }
+
+  if (els.welcomeServersMeta) {
+    const avail = health?.availableServersCount ?? state.servers.filter((s) => s.available).length;
+    const hubsCount = state.specializations.length;
+    els.welcomeServersMeta.textContent = hubsCount
+      ? `${toArabicDigits(hubsCount)} محاور بحثية — ${toArabicDigits(avail)} خادمًا متاحًا للقراءة فقط`
+      : `${toArabicDigits(avail)} خادمًا متاحًا للقراءة فقط`;
+  }
+  if (health?.shamela?.ok) {
+    els.connectionHint.textContent = `متصل بـ ${health.shamela.title || 'الشاملة'} و${toArabicDigits(health.availableServersCount || 0)} خادمًا · للقراءة فقط`;
+  } else if (health) {
+    els.connectionHint.textContent = 'تعذّر الوصول المؤقت إلى خادم الشاملة';
+  } else {
+    els.connectionHint.textContent = 'حالة الاتصال غير متاحة مؤقتًا';
+  }
+  if (health?.llm) {
+    els.welcomeLlmState.textContent = health.llm.configured
+      ? `جاهز للبحث الموثّق (${health.llm.provider || 'مزوّد البحث'})`
       : LLM_REQUIRED_MESSAGE;
+  }
 
-    els.categorySelect.innerHTML = '<option value="">جميع الأقسام (٤٠ قسمًا)</option>';
-    for (const c of state.categories) {
-      const opt = document.createElement('option');
-      opt.value = String(c.id);
-      opt.textContent = c.name;
-      els.categorySelect.appendChild(opt);
-    }
+  els.categorySelect.innerHTML = '<option value="">جميع الأقسام (٤٠ قسمًا)</option>';
+  for (const c of state.categories) {
+    const opt = document.createElement('option');
+    opt.value = String(c.id);
+    opt.textContent = c.name;
+    els.categorySelect.appendChild(opt);
+  }
 
-    els.specializationSelect.innerHTML = '<option value="">الوضع الافتراضي: المكتبة الشاملة فقط</option>';
-    for (const sp of state.specializations) {
-      const opt = document.createElement('option');
-      opt.value = sp.id;
-      opt.textContent = `${sp.code} — ${sp.nameAr}`;
-      els.specializationSelect.appendChild(opt);
-    }
-    if (state.specialization && state.specializations.some((s) => s.id === state.specialization)) {
-      els.specializationSelect.value = state.specialization;
+  els.specializationSelect.innerHTML = '<option value="">الوضع الافتراضي: المكتبة الشاملة فقط</option>';
+  for (const sp of state.specializations) {
+    const opt = document.createElement('option');
+    opt.value = sp.id;
+    opt.textContent = `${sp.code} — ${sp.nameAr}`;
+    els.specializationSelect.appendChild(opt);
+  }
+
+  let prefsMigrated = false;
+  if (state.specialization) {
+    const mappedSpec = specAliases[state.specialization] || state.specialization;
+    if (state.specializations.some((s) => s.id === mappedSpec)) {
+      if (mappedSpec !== state.specialization) prefsMigrated = true;
+      state.specialization = mappedSpec;
+      els.specializationSelect.value = mappedSpec;
     } else {
       state.specialization = '';
+      prefsMigrated = true;
     }
+  }
 
-    renderCustomServersList();
-    renderSavedStacks();
-    switchScopeTab(state.scopeMode);
-    if (state.currentSessionId && !state.activeResearch) {
-      renderCurrentSession();
+  if (state.servers.length) {
+    const migrateIds = (ids) => {
+      const seen = new Set();
+      const out = [];
+      for (const rawId of ids || []) {
+        const mapped = LEGACY_SERVER_ALIASES[rawId] || rawId;
+        if (seen.has(mapped)) continue;
+        if (!state.serverMap.get(mapped)?.available) continue;
+        seen.add(mapped);
+        out.push(mapped);
+        if (out.length >= state.maxActiveServers) break;
+      }
+      return out;
+    };
+    const nextCustom = migrateIds(state.customServerIds);
+    if (JSON.stringify(nextCustom) !== JSON.stringify(state.customServerIds)) {
+      state.customServerIds = nextCustom;
+      prefsMigrated = true;
     }
-  } catch {
-    els.connectionHint.textContent = 'الوسيط المحلي غير متصل';
+    const nextStacks = state.customStacks
+      .map((st) => ({ ...st, serverIds: migrateIds(st.serverIds) }))
+      .filter((st) => st.serverIds.length > 0);
+    if (JSON.stringify(nextStacks) !== JSON.stringify(state.customStacks)) {
+      state.customStacks = nextStacks;
+      prefsMigrated = true;
+    }
+    if (state.scopeMode === 'custom' && !state.customServerIds.length) {
+      state.scopeMode = 'domain';
+      prefsMigrated = true;
+    }
+  }
+  if (prefsMigrated) savePrefs();
+
+  renderCustomServersList();
+  renderSavedStacks();
+  switchScopeTab(state.scopeMode);
+  if (state.currentSessionId && !state.activeResearch) {
+    renderCurrentSession();
   }
 }
 
@@ -1939,10 +2175,6 @@ function wireEvents() {
   els.footerNewChat?.addEventListener('click', startNew);
   els.navHome?.addEventListener('click', startNew);
   $('brandHome').addEventListener('click', startNew);
-  els.btnHeroCta?.addEventListener('click', () => {
-    els.promptInput.focus();
-    els.promptInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  });
   els.navExamples?.addEventListener('click', () => {
     if (els.welcomeView.hidden) {
       cancelActiveResearch();
@@ -1954,6 +2186,9 @@ function wireEvents() {
     els.suggestionsSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   window.addEventListener('pagehide', cancelActiveResearch);
+  window.addEventListener('resize', () => {
+    if (!els.scopePanel.hidden) updateScopePanelMaxHeight();
+  });
 
   els.btnHistory.addEventListener('click', toggleHistory);
   els.navHistory?.addEventListener('click', toggleHistory);
@@ -2002,6 +2237,7 @@ function wireEvents() {
     const open = els.scopePanel.hidden;
     els.scopePanel.hidden = !open;
     els.btnScope.setAttribute('aria-expanded', String(open));
+    if (open) updateScopePanelMaxHeight();
   });
   els.btnCloseScope.addEventListener('click', () => {
     els.scopePanel.hidden = true;
@@ -2052,6 +2288,7 @@ function wireEvents() {
     els.authorInput.value = '';
     els.bookInput.value = '';
     els.customStackHint.hidden = true;
+    savePrefs();
     setField('body');
     renderCustomServersList();
     renderActiveFilters();
@@ -2071,16 +2308,21 @@ function wireEvents() {
     els.readerDrawer.classList.remove('parallel-open');
     state.reader.open = false;
   });
+  els.btnReaderMore?.addEventListener('click', () => {
+    void loadMoreReaderBody();
+  });
   document.querySelectorAll('.reader-tab').forEach((b) => {
     b.addEventListener('click', () => switchReaderTab(b.dataset.rtab));
   });
   els.btnPrevPage.addEventListener('click', () => {
     const prev = state.reader.navigation.previous_page_id;
-    if (prev) openReader({ book_id: state.reader.book_id, page_id: prev, title: els.readerBookTitle.textContent });
+    const activeTab = state.reader.tab === 'footnotes' ? 'footnotes' : 'body';
+    if (prev) openReader({ book_id: state.reader.book_id, page_id: prev, title: els.readerBookTitle.textContent, author: state.reader.author, initialTab: activeTab });
   });
   els.btnNextPage.addEventListener('click', () => {
     const next = state.reader.navigation.next_page_id;
-    if (next) openReader({ book_id: state.reader.book_id, page_id: next, title: els.readerBookTitle.textContent });
+    const activeTab = state.reader.tab === 'footnotes' ? 'footnotes' : 'body';
+    if (next) openReader({ book_id: state.reader.book_id, page_id: next, title: els.readerBookTitle.textContent, author: state.reader.author, initialTab: activeTab });
   });
   els.btnCopyCiteAr.addEventListener('click', () => {
     const fallback = state.reader.mode === 'shamela'

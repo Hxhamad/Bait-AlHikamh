@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261231" />
+    <link rel="stylesheet" href="/styles.css?v=20270101" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -96,9 +96,6 @@
                 <p class="welcome-subtitle">
                   اسأل بالعربية عبر <strong>٢١ تخصصًا جامعيًا</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من المكتبة الشاملة وقواعد البيانات العلمية المفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
                 </p>
-                <div class="hero-cta-row">
-                  <button type="button" class="btn btn-primary btn-lg" id="btnHeroCta">ابدأ البحث الآن</button>
-                </div>
                 <div class="welcome-meta" id="welcomeMeta">
                   <span id="welcomeServersMeta">٢١ تخصصًا — قراءة فقط</span>
                   <span aria-hidden="true">|</span>
@@ -356,6 +353,7 @@
               <span id="readerLoadingText">يفتح الصفحة من المصدر…</span>
             </div>
             <article class="reader-prose" id="readerProse"></article>
+            <button type="button" class="btn btn-secondary btn-sm reader-more-btn" id="btnReaderMore" hidden>تحميل بقية الصفحة</button>
             <article class="reader-prose reader-footnotes" id="readerFootnotes" hidden></article>
             <article class="reader-prose" id="readerTranslated" hidden></article>
             <article class="reader-prose reader-footnotes" id="readerExtNotes" hidden></article>
@@ -388,12 +386,12 @@
         <div class="modal-card" role="dialog" aria-labelledby="llmModalTitle" aria-modal="true">
           <h2 class="modal-title" id="llmModalTitle">تفعيل البحث والترجمة الموثّقة</h2>
           <p class="modal-text" id="llmModalIntro">
-            لم يُضبط مفتاح <code>DEEPSEEK_API_KEY</code> على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم لتفعيل البحث الأكاديمي والترجمة:
+            لم يُضبط مفتاح مزوّد الذكاء الاصطناعي على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم لتفعيل البحث الأكاديمي والترجمة:
           </p>
           <ul class="modal-list">
-            <li><code>LLM_PROVIDER=deepseek</code> (الافتراضي: <code>https://api.deepseek.com</code>)</li>
-            <li><code>DEEPSEEK_API_KEY=***</code> (يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
-            <li><code>LLM_MODEL=deepseek-flash</code> أو <code>deepseek-v4-pro</code></li>
+            <li><code>LLM_PROVIDER=deepseek</code> أو <code>openai</code> أو <code>gemini</code> أو <code>anthropic</code> أو <code>compatible</code></li>
+            <li><code>LLM_API_KEY=***</code> (أو مفتاح المزوّد مثل <code>DEEPSEEK_API_KEY=***</code>؛ يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
+            <li><code>LLM_MODEL=deepseek-flash</code> (أو النموذج المعتمد لدى مزوّدك)</li>
             <li>لترجمة بنموذج منفصل: <code>TRANSLATION_PROVIDER</code> و<code>TRANSLATION_MODEL</code> و<code>TRANSLATION_API_KEY</code></li>
           </ul>
           <div class="modal-actions">
@@ -424,6 +422,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20261231"></script>
+    <script type="module" src="/app.js?v=20270101"></script>
   </body>
 </html>

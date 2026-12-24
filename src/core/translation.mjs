@@ -84,6 +84,97 @@ function parseTranslatedOutput(raw, hasTitle) {
   return { translatedTitle: '', translatedText: cleaned };
 }
 
+const MAX_TRANSLATE_CHARS = 24_000;
+const CHUNK_THRESHOLD_CHARS = 9_000;
+const CHUNK_TARGET_CHARS = 8_500;
+
+function splitTextIntoChunks(text, maxChars = CHUNK_TARGET_CHARS) {
+  if (text.length <= maxChars) return [text];
+  const chunks = [];
+  const paragraphs = text.split(/\n{2,}/);
+  let current = '';
+
+  const pushOversized = (block) => {
+    let remaining = block;
+    while (remaining.length > maxChars) {
+      let cut = remaining.lastIndexOf('\n', maxChars);
+      if (cut < maxChars * 0.5) cut = remaining.lastIndexOf('. ', maxChars);
+      if (cut < maxChars * 0.5) cut = remaining.lastIndexOf(' ', maxChars);
+      if (cut < maxChars * 0.3) cut = maxChars;
+      const part = remaining.slice(0, cut + 1).trim();
+      if (part) chunks.push(part);
+      remaining = remaining.slice(cut + 1).trim();
+    }
+    return remaining;
+  };
+
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+    const candidate = current ? `${current}\n\n${trimmed}` : trimmed;
+    if (candidate.length <= maxChars) {
+      current = candidate;
+      continue;
+    }
+    if (current) {
+      chunks.push(current);
+      current = '';
+    }
+    if (trimmed.length > maxChars) {
+      current = pushOversized(trimmed);
+    } else {
+      current = trimmed;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.length ? chunks : [text];
+}
+
+async function runTranslationCall({ cfg, systemPrompt, userPrompt, signal }) {
+  if (cfg.provider === 'deepseek' || cfg.provider === 'openai' || cfg.provider === 'compatible') {
+    const reasoningEffort = cfg.reasoningEffort || (cfg.provider === 'deepseek' ? 'none' : '');
+    const reply = await callOpenAiCompatible({
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      apiKey: cfg.apiKey,
+      model: cfg.model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      reasoningEffort,
+      temperature: 0.1,
+      signal,
+      timeoutMs: 60_000,
+    });
+    return reply.content;
+  }
+  if (cfg.provider === 'gemini') {
+    return callGeminiText({
+      apiKey: cfg.apiKey,
+      model: cfg.model,
+      systemPrompt,
+      userPrompt,
+      temperature: 0.1,
+      signal,
+      timeoutMs: 60_000,
+    });
+  }
+  if (cfg.provider === 'anthropic') {
+    return callAnthropicText({
+      apiKey: cfg.apiKey,
+      model: cfg.model,
+      systemPrompt,
+      userPrompt,
+      temperature: 0.1,
+      maxTokens: 4096,
+      signal,
+      timeoutMs: 60_000,
+    });
+  }
+  throw Object.assign(new Error(`مزوّد الترجمة غير معروف: ${cfg.provider}`), { status: 400 });
+}
+
 export async function translateAcademicContent({
   sourceId = '',
   title = '',
@@ -101,11 +192,23 @@ export async function translateAcademicContent({
   if (!cleanText) {
     throw Object.assign(new Error('لا يوجد نص للترجمة.'), { status: 400 });
   }
-  if (cleanText.length > 12_000 || cleanTitle.length > 800) {
-    throw Object.assign(new Error('النص المطلوب ترجمته أطول من الحد المسموح (١٢٠٠٠ حرف).'), { status: 400 });
+  if (cleanText.length > MAX_TRANSLATE_CHARS || cleanTitle.length > 800) {
+    throw Object.assign(new Error('النص المطلوب ترجمته أطول من الحد المسموح (٢٤٠٠٠ حرف).'), { status: 400 });
   }
   const safeTarget = ALLOWED_LANGS.has(targetLang) ? targetLang : 'ar';
   const safeSource = String(sourceLang || 'en').slice(0, 12);
+
+  if (safeSource !== 'auto' && safeSource.toLowerCase() === safeTarget.toLowerCase()) {
+    return {
+      translatedTitle: cleanTitle,
+      translatedText: cleanText,
+      sourceLang: safeSource,
+      targetLang: safeTarget,
+      cached: true,
+      latencyMs: 0,
+      model: 'noop',
+    };
+  }
 
   const cfg = getTranslationConfig();
   if (!cfg.configured) {
@@ -135,70 +238,38 @@ export async function translateAcademicContent({
     onBeforeUpstreamCall();
   }
 
-  const hasTitle = Boolean(cleanTitle);
-  const systemPrompt = buildTranslationSystemPrompt({
-    targetLang: safeTarget,
-    domainLabelAr: String(domainLabelAr || '').slice(0, 140),
-    hasTitle,
-    kind,
-  });
-  const payload = hasTitle
-    ? JSON.stringify({ title: cleanTitle, text: cleanText })
-    : cleanText;
-  const userPrompt = `<translation_source_data source_lang="${safeSource}" target_lang="${safeTarget}">\n${payload}\n</translation_source_data>`;
-
   const started = Date.now();
-  let rawOutput = '';
-  if (cfg.provider === 'deepseek' || cfg.provider === 'openai' || cfg.provider === 'compatible') {
-    const reply = await callOpenAiCompatible({
-      provider: cfg.provider,
-      baseUrl: cfg.baseUrl,
-      apiKey: cfg.apiKey,
-      model: cfg.model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-      reasoningEffort: cfg.reasoningEffort,
-      temperature: 0.1,
-      signal,
-      timeoutMs: 60_000,
-    });
-    rawOutput = reply.content;
-  } else if (cfg.provider === 'gemini') {
-    rawOutput = await callGeminiText({
-      apiKey: cfg.apiKey,
-      model: cfg.model,
-      systemPrompt,
-      userPrompt,
-      temperature: 0.1,
-      signal,
-      timeoutMs: 60_000,
-    });
-  } else if (cfg.provider === 'anthropic') {
-    rawOutput = await callAnthropicText({
-      apiKey: cfg.apiKey,
-      model: cfg.model,
-      systemPrompt,
-      userPrompt,
-      temperature: 0.1,
-      maxTokens: 4096,
-      signal,
-      timeoutMs: 60_000,
-    });
-  } else {
-    throw Object.assign(new Error(`مزوّد الترجمة غير معروف: ${cfg.provider}`), { status: 400 });
-  }
+  const chunks = cleanText.length > CHUNK_THRESHOLD_CHARS
+    ? splitTextIntoChunks(cleanText, CHUNK_TARGET_CHARS)
+    : [cleanText];
+  let translatedTitle = '';
+  const translatedParts = [];
 
-  const parsed = parseTranslatedOutput(rawOutput, hasTitle);
-  if (!parsed.translatedText) {
-    throw Object.assign(new Error('تعذّر إتمام الترجمة في هذه المحاولة؛ أعد المحاولة بعد لحظات.'), { status: 502 });
+  for (let i = 0; i < chunks.length; i++) {
+    const hasTitle = i === 0 && Boolean(cleanTitle);
+    const systemPrompt = buildTranslationSystemPrompt({
+      targetLang: safeTarget,
+      domainLabelAr: String(domainLabelAr || '').slice(0, 140),
+      hasTitle,
+      kind,
+    });
+    const payload = hasTitle
+      ? JSON.stringify({ title: cleanTitle, text: chunks[i] })
+      : chunks[i];
+    const userPrompt = `<translation_source_data source_lang="${safeSource}" target_lang="${safeTarget}">\n${payload}\n</translation_source_data>`;
+    const rawOutput = await runTranslationCall({ cfg, systemPrompt, userPrompt, signal });
+    const parsed = parseTranslatedOutput(rawOutput, hasTitle);
+    if (!parsed.translatedText) {
+      throw Object.assign(new Error('تعذّر إتمام الترجمة في هذه المحاولة؛ أعد المحاولة بعد لحظات.'), { status: 502 });
+    }
+    if (i === 0) translatedTitle = parsed.translatedTitle;
+    translatedParts.push(parsed.translatedText);
   }
 
   const latencyMs = Date.now() - started;
   const result = {
-    translatedTitle: parsed.translatedTitle,
-    translatedText: parsed.translatedText,
+    translatedTitle,
+    translatedText: translatedParts.join('\n\n'),
     sourceLang: safeSource,
     targetLang: safeTarget,
     provider: cfg.provider,
