@@ -71,7 +71,7 @@
 
 ```bash
 cp .env.example .env
-# ضع DEEPSEEK_API_KEY داخل .env لتفعيل البحث الموثّق والترجمة الأكاديمية
+# ضع DEEPSEEK_API_KEY (أو META_API_KEY مع LLM_PROVIDER=meta) داخل .env لتفعيل البحث الموثّق والترجمة الأكاديمية
 npm start
 ```
 
@@ -86,9 +86,10 @@ npm start
 | `TRUST_PROXY` / `ALLOWED_ORIGINS` | `false` / فارغ | إعدادات النشر خلف Reverse Proxy |
 | `APP_ACCESS_TOKEN` | فارغ | رمز وصول اختياري (`Bearer` / `x-access-token`) |
 | `DAILY_HYBRID_LIMIT` / `DAILY_TRANSLATE_LIMIT` | `200` / `300` | سقوف يومية لحماية الرصيد (`0` = بلا حد) |
-| `LLM_PROVIDER` / `LLM_MODEL` / `DEEPSEEK_API_KEY` | `deepseek` / `deepseek-flash` | مزوّد البحث الهجين |
-| `LLM_REASONING_EFFORT` | تلقائي (`low` للأدوات، `high` للصياغة مع DeepSeek) | تجاوز جهد التفكير للبحث |
-| `TRANSLATION_PROVIDER` / `TRANSLATION_MODEL` / `TRANSLATION_BASE_URL` / `TRANSLATION_API_KEY` / `TRANSLATION_REASONING_EFFORT` | يرث من `LLM_*` (`none` مع DeepSeek) | تخصيص نموذج مستقل للترجمة |
+| `LLM_PROVIDER` / `LLM_MODEL` / `DEEPSEEK_API_KEY` | `deepseek` / `deepseek-flash` | مزوّد البحث الهجين الافتراضي |
+| `META_API_KEY` (أو `MODEL_API_KEY`) | فارغ | بديل Meta Muse Ember 1.1 عند ضبط `LLM_PROVIDER=meta` (`muse-ember-1.1` عبر `https://api.meta.ai/v1`) |
+| `LLM_REASONING_EFFORT` | تلقائي (`low` للأدوات، `high` للصياغة مع DeepSeek وMeta) | تجاوز جهد التفكير للبحث |
+| `TRANSLATION_PROVIDER` / `TRANSLATION_MODEL` / `TRANSLATION_BASE_URL` / `TRANSLATION_API_KEY` / `TRANSLATION_REASONING_EFFORT` | يرث من `LLM_*` (`none` مع DeepSeek، `minimal` مع Meta) | تخصيص نموذج مستقل للترجمة |
 | `NVD_API_KEY` / `OPENFDA_API_KEY` | فارغ | اختيارية لرفع حدود الاستعلام |
 
 ## ضمانات السلامة والخصوصية

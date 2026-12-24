@@ -46,6 +46,7 @@ export async function callOpenAiCompatible({
   tools,
   toolChoice = 'auto',
   reasoningEffort = '',
+  maxCompletionTokens = null,
   temperature = 0.2,
   signal,
   timeoutMs = 75_000,
@@ -53,17 +54,24 @@ export async function callOpenAiCompatible({
   if (!isAllowedLlmBaseUrl(baseUrl)) {
     throw new Error('رابط مزوّد LLM يجب أن يستخدم HTTPS (أو localhost للتشغيل المحلي).');
   }
+  // Meta Chat Completions only accepts tool_choice: "auto" and rejects "none" with HTTP 400
+  const includeTools = Array.isArray(tools) && tools.length > 0 && !(provider === 'meta' && toolChoice === 'none');
   const payload = {
     model,
     messages,
-    ...(tools && tools.length ? { tools, tool_choice: toolChoice } : {}),
+    ...(includeTools ? { tools, tool_choice: toolChoice } : {}),
   };
-  // DeepSeek thinking mode ignores/clamps temperature < 0.95; only set low temp for non-DeepSeek endpoints
-  if (provider !== 'deepseek' && temperature !== null && temperature !== undefined) {
+  // DeepSeek thinking mode ignores temperature < 0.95 and Meta recommends leaving temperature unset
+  if (provider !== 'deepseek' && provider !== 'meta' && temperature !== null && temperature !== undefined) {
     payload.temperature = temperature;
   }
-  if (reasoningEffort) {
-    payload.reasoning_effort = reasoningEffort;
+  // Meta Muse reasoning models always reason and reject reasoning_effort: "none" with HTTP 400
+  const normalizedEffort = provider === 'meta' && reasoningEffort === 'none' ? 'minimal' : reasoningEffort;
+  if (normalizedEffort) {
+    payload.reasoning_effort = normalizedEffort;
+  }
+  if (Number.isInteger(maxCompletionTokens) && maxCompletionTokens > 0) {
+    payload.max_completion_tokens = maxCompletionTokens;
   }
   const data = await fetchLlmJson(`${baseUrl}/chat/completions`, {
     method: 'POST',

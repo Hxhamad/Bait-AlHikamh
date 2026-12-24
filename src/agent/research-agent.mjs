@@ -449,7 +449,7 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
     }
   };
 
-  if (llm.provider === 'deepseek' || llm.provider === 'openai' || llm.provider === 'compatible') {
+  if (llm.provider === 'deepseek' || llm.provider === 'meta' || llm.provider === 'openai' || llm.provider === 'compatible') {
     const openAiTools = [];
     if (hasShamela) {
       try {
@@ -478,7 +478,13 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
       throw Object.assign(new Error('تعذّر تهيئة أدوات الخوادم النشطة مؤقتًا. أعد المحاولة بعد لحظات.'), { status: 502 });
     }
 
-    const endpointBase = llm.baseUrl || (llm.provider === 'deepseek' ? 'https://api.deepseek.com' : 'https://api.openai.com/v1');
+    const endpointBase = llm.baseUrl || (
+      llm.provider === 'deepseek'
+        ? 'https://api.deepseek.com'
+        : llm.provider === 'meta'
+          ? 'https://api.meta.ai/v1'
+          : 'https://api.openai.com/v1'
+    );
     const maxSteps = 5;
     for (let step = 0; step < maxSteps; step++) {
       const isFinalSynthesis = step === maxSteps - 1;
@@ -499,7 +505,8 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
             : 'يراجع النتائج ويستكمل التوثيق…',
       });
 
-      const stepReasoningEffort = llm.reasoningEffort || (llm.provider === 'deepseek' ? (step === 0 ? 'low' : 'high') : '');
+      const stepReasoningEffort = llm.reasoningEffort
+        || ((llm.provider === 'deepseek' || llm.provider === 'meta') ? (step === 0 ? 'low' : 'high') : '');
       const reply = await callOpenAiCompatible({
         provider: llm.provider,
         baseUrl: endpointBase,
@@ -509,6 +516,7 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
         tools: openAiTools,
         toolChoice: isFinalSynthesis ? 'none' : 'auto',
         ...(stepReasoningEffort ? { reasoningEffort: stepReasoningEffort } : {}),
+        maxCompletionTokens: llm.provider === 'meta' ? (step === 0 ? 4096 : 12288) : null,
         signal,
       });
 

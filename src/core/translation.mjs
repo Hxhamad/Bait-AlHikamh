@@ -131,8 +131,9 @@ function splitTextIntoChunks(text, maxChars = CHUNK_TARGET_CHARS) {
 }
 
 async function runTranslationCall({ cfg, systemPrompt, userPrompt, signal }) {
-  if (cfg.provider === 'deepseek' || cfg.provider === 'openai' || cfg.provider === 'compatible') {
-    const reasoningEffort = cfg.reasoningEffort || (cfg.provider === 'deepseek' ? 'none' : '');
+  if (cfg.provider === 'deepseek' || cfg.provider === 'meta' || cfg.provider === 'openai' || cfg.provider === 'compatible') {
+    const rawEffort = cfg.reasoningEffort || (cfg.provider === 'deepseek' ? 'none' : cfg.provider === 'meta' ? 'minimal' : '');
+    const reasoningEffort = cfg.provider === 'meta' && rawEffort === 'none' ? 'minimal' : rawEffort;
     const reply = await callOpenAiCompatible({
       provider: cfg.provider,
       baseUrl: cfg.baseUrl,
@@ -143,6 +144,7 @@ async function runTranslationCall({ cfg, systemPrompt, userPrompt, signal }) {
         { role: 'user', content: userPrompt },
       ],
       reasoningEffort,
+      maxCompletionTokens: cfg.provider === 'meta' ? 8192 : null,
       temperature: 0.1,
       signal,
       timeoutMs: 60_000,

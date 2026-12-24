@@ -389,9 +389,9 @@
             لم يُضبط مفتاح مزوّد الذكاء الاصطناعي على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم لتفعيل البحث الأكاديمي والترجمة:
           </p>
           <ul class="modal-list">
-            <li><code>LLM_PROVIDER=deepseek</code> أو <code>openai</code> أو <code>gemini</code> أو <code>anthropic</code> أو <code>compatible</code></li>
-            <li><code>LLM_API_KEY=***</code> (أو مفتاح المزوّد مثل <code>DEEPSEEK_API_KEY=***</code>؛ يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
-            <li><code>LLM_MODEL=deepseek-flash</code> (أو النموذج المعتمد لدى مزوّدك)</li>
+            <li><code>LLM_PROVIDER=deepseek</code> أو <code>meta</code> أو <code>openai</code> أو <code>gemini</code> أو <code>anthropic</code> أو <code>compatible</code></li>
+            <li><code>LLM_API_KEY=***</code> (أو مفتاح المزوّد مثل <code>DEEPSEEK_API_KEY=***</code> أو <code>META_API_KEY=***</code> / <code>MODEL_API_KEY=***</code>؛ يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
+            <li><code>LLM_MODEL=deepseek-flash</code> أو <code>muse-ember-1.1</code> (أو النموذج المعتمد لدى مزوّدك)</li>
             <li>لترجمة بنموذج منفصل: <code>TRANSLATION_PROVIDER</code> و<code>TRANSLATION_MODEL</code> و<code>TRANSLATION_API_KEY</code></li>
           </ul>
           <div class="modal-actions">

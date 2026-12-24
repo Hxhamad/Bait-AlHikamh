@@ -84,6 +84,7 @@ export function getServerConfig() {
 function getProviderApiKeyMap() {
   return {
     deepseek: (process.env.DEEPSEEK_API_KEY || '').trim(),
+    meta: (process.env.META_API_KEY || process.env.MODEL_API_KEY || '').trim(),
     openai: (process.env.OPENAI_API_KEY || '').trim(),
     gemini: (process.env.GEMINI_API_KEY || '').trim(),
     anthropic: (process.env.ANTHROPIC_API_KEY || '').trim(),
@@ -97,9 +98,10 @@ export function getLlmConfig() {
   const explicitKey = (process.env.LLM_API_KEY || '').trim();
   const apiKey = explicitKey
     || providerKeys[provider]
-    || (provider === 'compatible' ? (providerKeys.deepseek || providerKeys.openai || '') : '');
+    || (provider === 'compatible' ? (providerKeys.deepseek || providerKeys.meta || providerKeys.openai || '') : '');
   const defaultModels = {
     deepseek: 'deepseek-flash',
+    meta: 'muse-ember-1.1',
     openai: 'gpt-4.1-mini',
     gemini: 'gemini-2.5-flash',
     anthropic: 'claude-sonnet-4-5',
@@ -107,6 +109,7 @@ export function getLlmConfig() {
   };
   const defaultBaseUrls = {
     deepseek: 'https://api.deepseek.com',
+    meta: 'https://api.meta.ai/v1',
     openai: 'https://api.openai.com/v1',
     compatible: 'https://api.deepseek.com',
   };
@@ -125,6 +128,7 @@ export function getTranslationConfig() {
     || (provider === base.provider ? base.apiKey : (providerKeys[provider] || ''));
   const defaultModels = {
     deepseek: 'deepseek-flash',
+    meta: 'muse-ember-1.1',
     openai: 'gpt-4.1-mini',
     gemini: 'gemini-2.5-flash',
     anthropic: 'claude-sonnet-4-5',
@@ -132,6 +136,7 @@ export function getTranslationConfig() {
   };
   const defaultBaseUrls = {
     deepseek: 'https://api.deepseek.com',
+    meta: 'https://api.meta.ai/v1',
     openai: 'https://api.openai.com/v1',
     compatible: base.baseUrl,
   };

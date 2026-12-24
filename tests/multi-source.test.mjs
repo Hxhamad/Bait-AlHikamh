@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { encodeUrlParens, verifyCitationsInText } from '../src/core/citations.mjs';
-import { getLlmConfig, getServerConfig } from '../src/core/config.mjs';
+import { getLlmConfig, getServerConfig, getTranslationConfig } from '../src/core/config.mjs';
 import { getSmallTalkReply } from '../src/core/arabic.mjs';
 import { createLruCache } from '../src/core/cache.mjs';
 import { sanitizeErrorText } from '../src/core/http-utils.mjs';
@@ -32,11 +32,13 @@ let mockUrl;
 let appNoKeysPort;
 let appFullPort;
 let appDeepSeekPort;
+let appMetaPort;
 let translateUpstreamHits = 0;
 let lastTranslateBody = null;
 let capturedAgentSystemPrompt = '';
 let capturedAgentTools = [];
 let capturedReasoningEfforts = [];
+let capturedMetaPayloads = [];
 let quranLastTafsirArgs = null;
 let lastArxivSearchQuery = '';
 let lastShamelaFindArgs = null;
@@ -348,6 +350,30 @@ async function handleMockRequest(req, res) {
       });
     }
 
+    if (llmMode === 'meta_full_loop') {
+      capturedMetaPayloads.push(body);
+      if (toolTurns < 4) {
+        return sendJson(res, {
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: `tc-meta-${toolTurns}`,
+                  type: 'function',
+                  function: { name: 'academic_search', arguments: JSON.stringify({ server: 'europepmc', query: `metformin step ${toolTurns}`, limit: 2 }) },
+                },
+              ],
+            },
+          }],
+        });
+      }
+      return sendJson(res, {
+        choices: [{ message: { role: 'assistant', content: 'نتيجة ميتا الموثّقة [Metformin Study](https://europepmc.org/article/PMC/PMC999999).' } }],
+      });
+    }
+
     if (llmMode === 'merge_open') {
       if (toolTurns === 0) {
         return sendJson(res, {
@@ -493,7 +519,7 @@ before(async () => {
   mockServer.listen(0, host);
   await once(mockServer, 'listening');
   mockUrl = `http://${host}:${mockServer.address().port}`;
-  [appNoKeysPort, appFullPort, appDeepSeekPort] = await Promise.all([
+  [appNoKeysPort, appFullPort, appDeepSeekPort, appMetaPort] = await Promise.all([
     startServer({}),
     startServer({
       APP_ACCESS_TOKEN: accessToken,
@@ -510,6 +536,16 @@ before(async () => {
       DEEPSEEK_API_KEY: 'offline-ds-key',
       LLM_BASE_URL: `${mockUrl}/llm`,
       LLM_REASONING_EFFORT: '',
+    }),
+    startServer({
+      APP_ACCESS_TOKEN: accessToken,
+      LLM_PROVIDER: 'meta',
+      META_API_KEY: 'offline-meta-key',
+      LLM_BASE_URL: `${mockUrl}/llm`,
+      LLM_REASONING_EFFORT: '',
+      TRANSLATION_PROVIDER: 'meta',
+      TRANSLATION_BASE_URL: `${mockUrl}/translate-llm`,
+      TRANSLATION_REASONING_EFFORT: 'none',
     }),
   ]);
 });
@@ -1026,6 +1062,121 @@ test('phase1-2: shamela_find injects sanitized user filters and DeepSeek uses ti
   } finally {
     llmMode = 'default';
   }
+});
+
+test('meta: config isolates keys, resolves MODEL_API_KEY and META_API_KEY precedence, and supports DeepSeek+Meta split', () => {
+  const keys = [
+    'LLM_PROVIDER', 'LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL',
+    'DEEPSEEK_API_KEY', 'META_API_KEY', 'MODEL_API_KEY',
+    'TRANSLATION_PROVIDER', 'TRANSLATION_API_KEY', 'TRANSLATION_MODEL', 'TRANSLATION_BASE_URL',
+  ];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    for (const k of keys) delete process.env[k];
+
+    // No bleed from DEEPSEEK_API_KEY into meta
+    process.env.LLM_PROVIDER = 'meta';
+    process.env.DEEPSEEK_API_KEY = 'sk-ds-only';
+    assert.equal(getLlmConfig().configured, false);
+
+    // MODEL_API_KEY fallback works with Meta defaults
+    process.env.MODEL_API_KEY = 'meta-model-key';
+    const fromModelKey = getLlmConfig();
+    assert.equal(fromModelKey.configured, true);
+    assert.equal(fromModelKey.apiKey, 'meta-model-key');
+    assert.equal(fromModelKey.model, 'muse-ember-1.1');
+    assert.equal(fromModelKey.baseUrl, 'https://api.meta.ai/v1');
+
+    // META_API_KEY takes precedence over MODEL_API_KEY
+    process.env.META_API_KEY = 'meta-primary-key';
+    assert.equal(getLlmConfig().apiKey, 'meta-primary-key');
+
+    // Hybrid split: DeepSeek research + Meta translation
+    process.env.LLM_PROVIDER = 'deepseek';
+    process.env.TRANSLATION_PROVIDER = 'meta';
+    const researchCfg = getLlmConfig();
+    const trCfg = getTranslationConfig();
+    assert.equal(researchCfg.provider, 'deepseek');
+    assert.equal(researchCfg.apiKey, 'sk-ds-only');
+    assert.equal(researchCfg.model, 'deepseek-flash');
+    assert.equal(trCfg.provider, 'meta');
+    assert.equal(trCfg.apiKey, 'meta-primary-key');
+    assert.equal(trCfg.model, 'muse-ember-1.1');
+    assert.equal(trCfg.baseUrl, 'https://api.meta.ai/v1');
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
+});
+
+test('meta: health, 5-step tool loop, and translation obey Meta Chat Completions compatibility rules', async () => {
+  const healthRes = await request(appMetaPort, '/api/health');
+  assert.equal(healthRes.status, 200);
+  assert.doesNotMatch(healthRes.body, /offline-meta-key/);
+  const health = JSON.parse(healthRes.body);
+  assert.deepEqual(health.llm, { configured: true, provider: 'meta', model: 'muse-ember-1.1' });
+  assert.deepEqual(health.translation, { configured: true, provider: 'meta', model: 'muse-ember-1.1' });
+
+  llmMode = 'meta_full_loop';
+  capturedMetaPayloads = [];
+  try {
+    const start = await request(appMetaPort, '/api/research/jobs', {
+      headers: accessHeaders,
+      body: {
+        question: 'دراسة الميتفورمين كاملة عبر ميتا',
+        options: { serverIds: ['europepmc'] },
+      },
+    });
+    assert.equal(start.status, 202);
+    const job = await pollJob(appMetaPort, JSON.parse(start.body).jobId);
+    assert.equal(job.status, 'done');
+    assert.equal(job.result.provider, 'meta');
+    assert.equal(job.result.model, 'muse-ember-1.1');
+    assert.equal(job.result.verification.allVerified, true);
+
+    assert.equal(capturedMetaPayloads.length, 5);
+    for (let i = 0; i < capturedMetaPayloads.length; i++) {
+      const p = capturedMetaPayloads[i];
+      assert.equal('temperature' in p, false, `step ${i} must omit temperature`);
+      assert.notEqual(p.tool_choice, 'none', `step ${i} must never send tool_choice: none`);
+      assert.notEqual(p.reasoning_effort, 'none', `step ${i} must never send reasoning_effort: none`);
+      if (i === 0) {
+        assert.equal(p.reasoning_effort, 'low');
+        assert.equal(p.max_completion_tokens, 4096);
+        assert.equal(p.tool_choice, 'auto');
+        assert.equal(Array.isArray(p.tools), true);
+      } else if (i < 4) {
+        assert.equal(p.reasoning_effort, 'high');
+        assert.equal(p.max_completion_tokens, 12288);
+        assert.equal(p.tool_choice, 'auto');
+        assert.equal(Array.isArray(p.tools), true);
+      } else {
+        assert.equal(p.reasoning_effort, 'high');
+        assert.equal(p.max_completion_tokens, 12288);
+        assert.equal('tools' in p, false, 'final step must omit tools');
+        assert.equal('tool_choice' in p, false, 'final step must omit tool_choice');
+      }
+    }
+  } finally {
+    llmMode = 'default';
+  }
+
+  const trRes = await request(appMetaPort, '/api/translate', {
+    headers: accessHeaders,
+    body: {
+      sourceId: 'europepmc:meta-tr-1',
+      title: 'Metformin Effects',
+      text: 'Metformin reduced HOMA-IR by 24.5% (p=0.002).',
+      sourceLang: 'en',
+      targetLang: 'ar',
+    },
+  });
+  assert.equal(trRes.status, 200);
+  assert.equal(lastTranslateBody.reasoning_effort, 'minimal');
+  assert.equal('temperature' in lastTranslateBody, false);
+  assert.equal(lastTranslateBody.max_completion_tokens, 8192);
 });
 
 test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped asset version rules', async () => {
