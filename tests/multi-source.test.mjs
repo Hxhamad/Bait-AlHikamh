@@ -1580,8 +1580,8 @@ test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
   assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3'], `styles.css must use strictly #F4EFE3 and #151412, found: ${hexColors.join(', ')}`);
 
-  assert.match(html, /\/styles\.css\?v=20270106/);
-  assert.match(html, /\/app\.js\?v=20270106/);
+  assert.match(html, /\/styles\.css\?v=20270107/);
+  assert.match(html, /\/app\.js\?v=20270107/);
   assert.match(css, /\.ev-depth-badge\b/);
   assert.match(js, /function getContentDepthLabel\(/);
 
@@ -2097,6 +2097,62 @@ test('fulltext Step 1: arXiv HTML open + 404 fallback, Europe PMC NCBI fallback,
     assert.equal(fdaLabel.fullTextSource, 'openfda_label');
     assert.match(fdaLabel.originalText, /## Boxed Warning[\s\S]*Lactic acidosis/);
     assert.match(fdaLabel.originalText, /## Dosage and Administration[\s\S]*500 mg orally twice daily/);
+
+    // openFDA regression: missing brand/generic must NOT slice a 36-char UUID mid-string
+    const origFetchFda = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('006ae9ef-10b2-4887-a989-93267740d582')) {
+        return new Response(JSON.stringify({
+          results: [{
+            set_id: '006ae9ef-10b2-4887-a989-93267740d582',
+            effective_time: '20260115',
+            openfda: {},
+            boxed_warning: ['Metformin lactic acidosis warning.'],
+          }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return origFetchFda(url, init);
+    };
+    try {
+      const { record: unnamedFda } = await openfdaConnector.open({ id: '006ae9ef-10b2-4887-a989-93267740d582' });
+      assert.equal(unnamedFda.citation.label, 'FDA: Drug Label 006ae9ef');
+      assert.equal(unnamedFda.citation.url, 'https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=006ae9ef-10b2-4887-a989-93267740d582');
+      assert.doesNotMatch(unnamedFda.citation.label, /006ae9ef-10b2-4887-a989-93267740d58$/);
+    } finally {
+      globalThis.fetch = origFetchFda;
+    }
+
+    // arXiv HTML 404 -> DataCite DOI 10.48550/arXiv.<baseId> fallback via OpenAlex TEI
+    await withTempEnv({
+      OPENALEX_API_URL: `${mockUrl}/openalex`,
+      OPENALEX_CONTENT_URL: `${mockUrl}/oa-content`,
+      OPENALEX_API_KEY: 'offline-oa-test-key',
+    }, async () => {
+      const origFetchArx = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        if (u.startsWith(`${mockUrl}/arxiv?`)) {
+          return new Response('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/1706.03762v7</id><published>2017-06-12T00:00:00Z</published><title>Attention Is All You Need</title><summary>Short fallback summary.</summary><author><name>Ashish Vaswani</name></author></entry></feed>', { status: 200, headers: { 'Content-Type': 'application/atom+xml' } });
+        }
+        if (u.includes('10.48550') && u.includes('1706.03762')) {
+          return new Response(JSON.stringify({
+            id: 'https://openalex.org/W123456',
+            doi: 'https://doi.org/10.48550/arXiv.1706.03762',
+            has_content: { grobid_xml: true },
+            content_urls: { grobid_xml: `${mockUrl}/oa-content/W123456.xml` },
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return origFetchArx(url, init);
+      };
+      try {
+        const { record: arxViaOa } = await arxivConnector.open({ id: '1706.03762v7' });
+        assert.equal(arxViaOa.contentDepth, 'full_text');
+        assert.equal(arxViaOa.fullTextSource, 'openalex_tei');
+        assert.match(arxViaOa.originalText, /Full-text recovery reached 74%/);
+      } finally {
+        globalThis.fetch = origFetchArx;
+      }
+    });
   });
 });
 
@@ -2181,13 +2237,33 @@ test('fulltext Step 2: openalex & core are gated when keys unset, work with keys
     CORE_API_KEY: 'core-super-secret-xyz',
   }, async () => {
     const cache = createLruCache(40);
-    const oaSearch = await openalexConnector.search({ query: 'repositories', limit: 2, cache });
+    const oaRequests = [];
+    const origAuthFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.startsWith(`${mockUrl}/openalex/`) || u.startsWith(`${mockUrl}/oa-content/`)) {
+        oaRequests.push({ url: u, auth: init?.headers?.Authorization || init?.headers?.authorization || '' });
+      }
+      return origAuthFetch(url, init);
+    };
+    let oaSearch;
+    let oaOpen;
+    try {
+      oaSearch = await openalexConnector.search({ query: 'repositories', limit: 2, cache });
+      oaOpen = (await openalexConnector.open({ id: 'W123456', cache })).record;
+    } finally {
+      globalThis.fetch = origAuthFetch;
+    }
+    assert.ok(oaRequests.length >= 3, 'expected search, work lookup, and TEI content requests');
+    for (const r of oaRequests) {
+      assert.equal(r.auth, 'Bearer oa-super-secret-xyz');
+      assert.doesNotMatch(r.url, /api_key=/i);
+    }
+    assert.match(oaRequests[0].url, /filter=has_content\.grobid_xml%3Atrue/);
     assert.equal(oaSearch.items.length, 1);
     assert.equal(oaSearch.items[0].contentDepth, 'abstract_only');
     assert.equal(oaSearch.items[0].canOpenFull, true);
     assert.match(oaSearch.items[0].originalText, /OpenAlex abstract text/);
-
-    const { record: oaOpen } = await openalexConnector.open({ id: 'W123456', cache });
     assert.equal(oaOpen.contentDepth, 'full_text');
     assert.equal(oaOpen.fullTextSource, 'openalex_tei');
 

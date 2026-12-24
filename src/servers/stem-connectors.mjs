@@ -144,10 +144,30 @@ export const arxivConnector = {
         if (!metaResult && !htmlText) {
           throw Object.assign(new Error('لم يُعثر على هذه الورقة في arXiv.'), { status: 404 });
         }
-        const hasFullHtml = htmlText.length >= 500;
-        const bodyText = hasFullHtml ? htmlText : (metaResult?.text || 'لا يتوفر نص HTML لهذه الورقة على arXiv.');
+        let fullText = htmlText.length >= 500 ? htmlText : '';
+        let fullTextSource = fullText ? 'arxiv_html' : '';
+        if (!fullText) {
+          const baseArxivId = arxivId.replace(/v\d+$/i, '');
+          if (/^\d{4}\.\d{4,5}$/.test(baseArxivId)) {
+            const resolved = await resolveFullTextByDoi(`10.48550/arXiv.${baseArxivId}`, { cache, signal }).catch((err) => {
+              if (signal?.aborted) throw err;
+              return { found: false };
+            });
+            if (resolved?.found) {
+              fullText = resolved.text;
+              fullTextSource = resolved.fullTextSource;
+            }
+          }
+        }
+        const hasFull = Boolean(fullText);
+        const bodyText = hasFull ? fullText : (metaResult?.text || 'لا يتوفر نص HTML لهذه الورقة على arXiv.');
         const title = metaResult?.title || `arXiv:${arxivId}`;
         const url = `https://arxiv.org/abs/${arxivId}`;
+        const noteText = hasFull
+          ? (fullTextSource === 'arxiv_html'
+            ? 'نص كامل مستخرج من نسخة arXiv HTML الرسمية (مسودة علمية Preprint — تحقّق من حالة التحكيم).'
+            : `نص كامل مفتوح الوصول مسترجع عبر احتياط DOI (${fullTextSource}) لورقة arXiv (مسودة علمية Preprint — تحقّق من حالة التحكيم).`)
+          : 'ملخص فقط — لا تتوفر نسخة HTML رسمية أو نص كامل مفتوح لهذه الورقة.';
         return {
           id: `arxiv:${arxivId}`,
           recordId: arxivId,
@@ -161,11 +181,9 @@ export const arxivConnector = {
           lang: 'en',
           text: bodyText,
           originalText: bodyText,
-          contentDepth: hasFullHtml ? 'full_text' : 'abstract_only',
-          ...(hasFullHtml ? { fullTextSource: 'arxiv_html' } : {}),
-          footnotes: hasFullHtml
-            ? 'نص كامل مستخرج من نسخة arXiv HTML الرسمية (مسودة علمية Preprint — تحقّق من حالة التحكيم).'
-            : 'ملخص فقط — لا تتوفر نسخة HTML رسمية لهذه الورقة على arXiv.',
+          contentDepth: hasFull ? 'full_text' : 'abstract_only',
+          ...(hasFull ? { fullTextSource } : {}),
+          footnotes: noteText,
           metadata: { arxivId },
           citation: buildCitationMarkdown(`${title.slice(0, 55)} (arXiv:${arxivId})`, url, [ARXIV_URL_RE]),
         };

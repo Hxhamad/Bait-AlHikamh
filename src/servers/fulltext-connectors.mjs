@@ -46,9 +46,15 @@ export const openalexConnector = {
     const params = new URLSearchParams({
       search: cleanQuery,
       'per-page': perPage,
+      filter: 'has_content.grobid_xml:true',
       select: 'id,doi,title,display_name,publication_year,language,authorships,primary_location,open_access,abstract_inverted_index,cited_by_count,has_content,content_urls',
-      api_key: apiKey,
     });
+    const fallbackParams = new URLSearchParams({
+      search: cleanQuery,
+      'per-page': perPage,
+      select: 'id,doi,title,display_name,publication_year,language,authorships,primary_location,open_access,abstract_inverted_index,cited_by_count,has_content,content_urls',
+    });
+    const authHeaders = { Authorization: `Bearer ${apiKey}` };
     return withConnectorResilience({
       id: 'openalex',
       cache,
@@ -56,13 +62,22 @@ export const openalexConnector = {
       ttlMs: 5 * 60_000,
       signal,
       fetcher: async () => {
-        const { data } = await fetchJsonSafe(`${base}/works?${params.toString()}`, {}, {
+        let { data } = await fetchJsonSafe(`${base}/works?${params.toString()}`, { headers: authHeaders }, {
           label: 'OpenAlex',
           secretToRedact: apiKey,
           signal,
           timeoutMs: 14_000,
         });
-        const rows = Array.isArray(data?.results) ? data.results : [];
+        let rows = Array.isArray(data?.results) ? data.results : [];
+        if (rows.length === 0) {
+          ({ data } = await fetchJsonSafe(`${base}/works?${fallbackParams.toString()}`, { headers: authHeaders }, {
+            label: 'OpenAlex',
+            secretToRedact: apiKey,
+            signal,
+            timeoutMs: 14_000,
+          }));
+          rows = Array.isArray(data?.results) ? data.results : [];
+        }
         const items = rows.map((w) => {
           const title = stripHtmlAndXml(w.title || w.display_name || '');
           const abstract = rebuildOpenAlexAbstract(w.abstract_inverted_index);
@@ -109,6 +124,7 @@ export const openalexConnector = {
       throw Object.assign(new Error('معرّف OpenAlex غير صالح.'), { status: 400 });
     }
     const base = resolveConnectorBaseUrl('OPENALEX_API_URL', 'https://api.openalex.org');
+    const authHeaders = { Authorization: `Bearer ${apiKey}` };
     return withConnectorResilience({
       id: 'openalex',
       cache,
@@ -119,9 +135,8 @@ export const openalexConnector = {
       fetcher: async () => {
         const params = new URLSearchParams({
           select: 'id,doi,title,display_name,publication_year,language,authorships,primary_location,open_access,abstract_inverted_index,cited_by_count,has_content,content_urls,ids',
-          api_key: apiKey,
         });
-        const { data: w } = await fetchJsonSafe(`${base}/works/${oaId}?${params.toString()}`, {}, {
+        const { data: w } = await fetchJsonSafe(`${base}/works/${oaId}?${params.toString()}`, { headers: authHeaders }, {
           label: 'OpenAlex',
           secretToRedact: apiKey,
           signal,
@@ -140,11 +155,10 @@ export const openalexConnector = {
         const teiUrl = w?.has_content?.grobid_xml ? String(w?.content_urls?.grobid_xml || '').trim() : '';
         if (teiUrl && isAllowedOpenAlexContentUrl(teiUrl)) {
           try {
-            const sep = teiUrl.includes('?') ? '&' : '?';
             const { text: teiXml } = await fetchTextWithAllowedHosts(
-              `${teiUrl}${sep}api_key=${encodeURIComponent(apiKey)}`,
+              teiUrl,
               isAllowedOpenAlexContentUrl,
-              {},
+              { headers: authHeaders },
               { label: 'OpenAlex Fulltext', secretToRedact: apiKey, signal, timeoutMs: 14_000, maxBytes: 1_800_000 }
             );
             const parsed = extractGrobidTeiFullText(teiXml, { maxChars: 12_000 });

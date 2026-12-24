@@ -1081,7 +1081,10 @@ function renderDomainSummary() {
     return;
   }
   els.domainServersSummary.hidden = false;
-  els.domainServersSummary.innerHTML = spec.defaultServerIds.map((id) => {
+  const visibleIds = spec.defaultServerIds
+    .filter((id) => state.serverMap.get(id)?.available !== false)
+    .slice(0, state.maxActiveServers);
+  els.domainServersSummary.innerHTML = visibleIds.map((id) => {
     const srv = state.serverMap.get(id);
     const label = srv ? srv.nameAr : id;
     return `<span class="server-tag">${escapeHtml(label)}</span>`;

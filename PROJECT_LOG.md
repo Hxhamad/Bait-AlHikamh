@@ -241,3 +241,13 @@
     - `worldbank:32426766`: `509ms` · `full_text` (`worldbank_txt`) · `11,949` حرفًا (و`worldbank:26457891`: `205ms` · `11,952` حرفًا).
   - **الفحص البصري بـ Chromium/Playwright (Python):** `1280×720` و`390×844` (نهاري وليلي) — صفر أخطاء Console، صفر مخالفات CSP، صفر تجاوز أفقي، وظهور الشارات الثلاث (`نص كامل` بخلفية سوداء وحد صلب، `ملخص فقط` و`سجل موثّق` بحد متقطّع) وإخفاء الشارة للبطاقة التراثية القديمة وظهور عبارة «يتطلب مفتاحًا اختياريًا على الخادم».
   - **فجوات التحقق الصريحة:** لم تتوفر مفاتيح `OPENALEX_API_KEY` أو `CORE_API_KEY` أو `NCBI_API_KEY` في بيئة التشغيل، لذا غُطّيت مسارات `openalex` و`core` والاحتياط المرتبط بمفاتيح الاختبار بمحاكاة محلية فقط؛ كما لم يُجرَ تشغيل حي لمزوّد LLM (DeepSeek/Meta/Gemini/Anthropic) خلال هذه الجلسة.
+  - **تحديث التحقق الحي بـ `Meta muse-ember-1.1` + `OpenAlex` (`?v=20270107`):**
+    - تحويل طلبات `OpenAlex` في `src/servers/fulltext-connectors.mjs` و`src/servers/fulltext-kit.mjs` إلى ترويسة `Authorization: Bearer` (بعد ثبوت `401` مع `?api_key=` و`200` مع `Bearer` على `api.openalex.org` و`content.openalex.org`)، وإضافة مرشّح `has_content.grobid_xml:true` مع عودة تلقائية بلا مرشّح عند خلو النتائج.
+    - إضافة احتياط DOI عبر `10.48550/arXiv.<baseId>` في `arxivConnector.open` واحتياط `resolveFullTextByDoi` في مسار البيانات الوصفية لـ `europepmcConnector.open`.
+    - إصلاح بتر معرّف `set_id` في تسمية عزو `openfdaConnector` (`FDA: Drug Label <8-char prefix>` بدل `title.slice(0, 50)`) بعد رصد سقوط آخر رقم في `7` روابط أثناء اختبار `muse-ember-1.1` الحي.
+    - إتاحة `openalex` قبل `core` في المحاور الـ 10 (`src/domains/isced.mjs`) وإخفاء الخوادم غير المتاحة من ملخص المحور (`public/app.js`) وتشديد القاعدة `5` لفتح 1–3 مصادر قبل الصياغة، ورفع إصدارَي الواجهة إلى `?v=20270107`.
+    - **النتائج الحية على `127.0.0.1:3080` (`LLM_PROVIDER=meta`, `muse-ember-1.1`, `20/21` خادمًا متاحًا بلا `CORE`):**
+      - `npm test`: `52/52` اختبارًا ناجحًا (`0` فشل، `0` متخطًّى).
+      - `arXiv` + `OpenAlex` (`1706.03762`): `12.6s` · `arxiv:1706.03762v7` (`arxiv_html`, `11,789` حرفًا) و`openalex:W2626778328` (`openalex_tei`, `11,927` حرفًا) · **`12/12` إحالة متحققة**.
+      - `openFDA` (`Metformin`): `13.1s` · نشرتان كاملتان (`openfda_label`, `12,000` حرف لكل منهما) · **`9/9` إحالات متحققة** (بعد إصلاح تسمية `set_id`).
+    - **فجوة التحقق المتبقية:** `CORE_API_KEY` و`NCBI_API_KEY` غير مفعّلَين في البيئة؛ يظل `core` معطّلًا (`20/21` نشطًا) ومُختبرًا بالمحاكاة المحلية فقط.

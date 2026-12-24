@@ -650,18 +650,18 @@ export async function resolveFullTextByDoi(rawDoi, { cache, signal } = {}) {
         asRecord: true,
         signal,
         fetcher: async () => {
+          const authHeaders = { Authorization: `Bearer ${oaKey}` };
           const { data: work } = await fetchJsonSafe(
-            `${oaBase}/works/https://doi.org/${encodeURIComponent(doi)}?select=id,title,doi,has_content,content_urls&api_key=${encodeURIComponent(oaKey)}`,
-            {},
+            `${oaBase}/works/https://doi.org/${encodeURIComponent(doi)}?select=id,title,doi,has_content,content_urls`,
+            { headers: authHeaders },
             { label: 'OpenAlex', secretToRedact: oaKey, signal, timeoutMs: 10_000 }
           );
           const teiUrl = work?.has_content?.grobid_xml ? String(work?.content_urls?.grobid_xml || '').trim() : '';
           if (!teiUrl || !isAllowedOpenAlexContentUrl(teiUrl)) return { found: false };
-          const separator = teiUrl.includes('?') ? '&' : '?';
           const { text: teiXml } = await fetchTextWithAllowedHosts(
-            `${teiUrl}${separator}api_key=${encodeURIComponent(oaKey)}`,
+            teiUrl,
             isAllowedOpenAlexContentUrl,
-            {},
+            { headers: authHeaders },
             { label: 'OpenAlex Fulltext', secretToRedact: oaKey, signal, timeoutMs: 14_000, maxBytes: 1_800_000 }
           );
           const parsedText = extractGrobidTeiFullText(teiXml, { maxChars: DEFAULT_MAX_CHARS });
