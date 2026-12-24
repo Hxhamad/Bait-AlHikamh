@@ -1560,7 +1560,7 @@ code {
 
 .toast {
   position: fixed;
-  bottom: 24px;
+  top: calc(var(--topbar-h) + 12px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 50;
@@ -1693,5 +1693,318 @@ code {
     align-items: flex-start;
     gap: 8px;
     padding: 16px 0 20px;
+  }
+}
+
+/* ============================================================
+   Multi-Source Scope Panel, Custom Stacks & Parallel Reader
+   (Strictly #F4EFE3 & #151412, text-only, Scheherazade New)
+   ============================================================ */
+.scope-panel {
+  max-height: min(68vh, 480px);
+  overflow-y: auto;
+  padding-bottom: 0;
+}
+
+.scope-actions {
+  position: sticky;
+  bottom: 0;
+  background-color: var(--paper);
+  background-image: var(--paper-texture);
+  padding-bottom: 14px;
+}
+
+.scope-tabs {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--ink);
+  margin-bottom: 14px;
+}
+
+.scope-tab {
+  position: relative;
+  border: 0;
+  background-color: transparent;
+  padding: 6px 2px 8px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.scope-tab.active {
+  font-weight: 700;
+}
+
+.scope-tab.active::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--ink);
+}
+
+.scope-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.domain-servers-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.server-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.domain-coverage-note {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--ink-rule);
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.custom-stack-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.custom-stack-desc {
+  font-size: var(--text-caption);
+  color: var(--ink);
+}
+
+.custom-stack-count {
+  font-size: var(--text-caption);
+  font-weight: 700;
+  padding: 0 9px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+}
+
+.custom-stack-hint {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--ink);
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.custom-server-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 176px;
+  overflow-y: auto;
+  padding-inline-end: 4px;
+}
+
+.custom-server-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.custom-group-title {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  border-bottom: 1px solid var(--ink-hairline);
+  padding-bottom: 2px;
+}
+
+.custom-server-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.custom-server-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--ink-hairline);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.custom-server-item:hover:not(.disabled) {
+  border-color: var(--ink);
+}
+
+.custom-server-item.checked {
+  border-color: var(--ink);
+  background-color: var(--ink-tint);
+}
+
+.custom-server-item.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.custom-server-item input[type='checkbox'] {
+  margin-top: 4px;
+  accent-color: var(--ink);
+  flex-shrink: 0;
+}
+
+.custom-server-meta {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.82;
+}
+
+.saved-stacks-bar {
+  display: flex;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ink-hairline);
+}
+
+.saved-stacks-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+  background-color: var(--paper);
+  background-image: var(--paper-texture);
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.saved-stacks-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.saved-stack-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+}
+
+.saved-stack-load,
+.saved-stack-del {
+  border: 0;
+  background-color: transparent;
+  color: var(--ink);
+  padding: 2px 8px;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.saved-stack-del {
+  border-inline-start: 1px solid var(--ink-hairline);
+  padding: 2px 7px;
+}
+
+.saved-stack-load:hover,
+.saved-stack-del:hover {
+  background-color: var(--ink);
+  color: var(--paper);
+}
+
+/* Answer language toggle bar */
+.answer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Evidence card metadata & LTR original text */
+.ev-server-badge {
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 1px 8px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+}
+
+.ev-meta-line {
+  margin: -6px 0 10px;
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.ltr-prose {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+/* Parallel Reading Drawer mode */
+.reader-drawer.parallel-open {
+  width: min(820px, 68vw);
+}
+
+.reader-parallel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.reader-parallel-col {
+  min-width: 0;
+}
+
+.reader-parallel-col + .reader-parallel-col {
+  border-inline-start: 1px solid var(--ink-rule);
+  padding-inline-start: 18px;
+}
+
+.reader-parallel-head {
+  margin: 0 0 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ink);
+  font-size: 0.96rem;
+  font-weight: 700;
+}
+
+@media (max-width: 960px) {
+  .reader-drawer.parallel-open {
+    width: min(720px, 100vw);
+  }
+}
+
+@media (max-width: 780px) {
+  .custom-server-grid {
+    grid-template-columns: 1fr;
+  }
+  .reader-parallel {
+    grid-template-columns: 1fr;
+  }
+  .reader-parallel-col + .reader-parallel-col {
+    border-inline-start: 0;
+    border-top: 1px solid var(--ink-rule);
+    padding-inline-start: 0;
+    padding-top: 16px;
   }
 }

@@ -1,6 +1,6 @@
 // ============================================================
 // بيت الحكمة — Client Application (Vanilla ES Module)
-// Calm Antigravity-style Arabic reading UX over Shamela MCP
+// Citation-verified Arabic academic research across 21 ISCED-F domains
 // ============================================================
 
 const STORAGE_KEY = 'shamela_quiet_sessions_v1';
@@ -12,34 +12,53 @@ const RESEARCH_POLL_RETRIES = 2;
 const RESEARCH_REQUEST_TIMEOUT_MS = 10_000;
 const RESEARCH_TIMEOUT_MS = 120_000;
 const RESEARCH_TIMEOUT_MESSAGE = 'انتهت مهلة البحث. أعد المحاولة بعد لحظات.';
+const DEFAULT_SHAMELA_DISCLAIMER = 'أدوات الشاملة وسيلة للبحث والتوثيق لا للفتوى · افتح صفحة المصدر وتحقق من السياق قبل الاعتماد';
+const DEFAULT_SHAMELA_PATTERN = /^https?:\/\/shamela\.ws\/book\/\d+\/\d+$/;
 
 const state = {
   theme: 'light',
   readSize: 21,
   field: 'body', // 'body' | 'footnotes'
+  scopeMode: 'domain', // 'domain' | 'custom'
+  specialization: '',
+  customServerIds: [],
+  customStacks: [],
+  activeCustomStackName: '',
+  maxActiveServers: 5,
   categories: [],
+  specializations: [],
+  servers: [],
+  serverMap: new Map(),
   sessions: [],
   currentSessionId: null,
   activeResearch: null,
   reader: {
     open: false,
+    mode: 'shamela', // 'shamela' | 'external'
     book_id: null,
     page_id: null,
+    serverId: '',
+    recordId: '',
     title: '',
+    originalTitle: '',
     author: '',
+    lang: 'ar',
     citation: null,
     navigation: {},
     body: '',
     footnotes: '',
+    originalText: '',
+    translatedText: '',
+    translatedTitle: '',
     tab: 'body',
   },
 };
 
-// DOM references
 const $ = (id) => document.getElementById(id);
 const els = {
   appShell: $('appShell'),
   connectionHint: $('connectionHint'),
+  welcomeServersMeta: $('welcomeServersMeta'),
   welcomeLlmState: $('welcomeLlmState'),
   btnFontDec: $('btnFontDec'),
   btnFontInc: $('btnFontInc'),
@@ -62,6 +81,20 @@ const els = {
   scopePanel: $('scopePanel'),
   btnCloseScope: $('btnCloseScope'),
   btnResetScope: $('btnResetScope'),
+  tabBtnDomain: $('tabBtnDomain'),
+  tabBtnCustom: $('tabBtnCustom'),
+  scopeTabDomain: $('scopeTabDomain'),
+  scopeTabCustom: $('scopeTabCustom'),
+  specializationSelect: $('specializationSelect'),
+  domainServersSummary: $('domainServersSummary'),
+  domainCoverageNote: $('domainCoverageNote'),
+  shamelaScopeFields: $('shamelaScopeFields'),
+  customServerCount: $('customServerCount'),
+  customStackHint: $('customStackHint'),
+  customServersList: $('customServersList'),
+  customStackNameInput: $('customStackNameInput'),
+  btnSaveStack: $('btnSaveStack'),
+  savedStacksList: $('savedStacksList'),
   btnFieldToggle: $('btnFieldToggle'),
   fieldLabel: $('fieldLabel'),
   categorySelect: $('categorySelect'),
@@ -69,17 +102,28 @@ const els = {
   authorInput: $('authorInput'),
   bookInput: $('bookInput'),
   activeFilters: $('activeFilters'),
+  composerDisclaimer: $('composerDisclaimer'),
   readerDrawer: $('readerDrawer'),
   readerEyebrow: $('readerEyebrow'),
   readerBookTitle: $('readerBookTitle'),
   readerCitationLine: $('readerCitationLine'),
   btnCloseReader: $('btnCloseReader'),
+  readerBodyTab: $('readerBodyTab'),
   readerFootnotesTab: $('readerFootnotesTab'),
+  readerTranslatedTab: $('readerTranslatedTab'),
+  readerOriginalTab: $('readerOriginalTab'),
+  readerParallelTab: $('readerParallelTab'),
+  readerPageNav: $('readerPageNav'),
   btnPrevPage: $('btnPrevPage'),
   btnNextPage: $('btnNextPage'),
   readerLoading: $('readerLoading'),
+  readerLoadingText: $('readerLoadingText'),
   readerProse: $('readerProse'),
   readerFootnotes: $('readerFootnotes'),
+  readerTranslated: $('readerTranslated'),
+  readerParallel: $('readerParallel'),
+  readerParallelAr: $('readerParallelAr'),
+  readerParallelOrig: $('readerParallelOrig'),
   btnCopyCiteAr: $('btnCopyCiteAr'),
   btnCopyCiteMd: $('btnCopyCiteMd'),
   readerExternalLink: $('readerExternalLink'),
@@ -100,7 +144,7 @@ const els = {
 };
 
 // ============================================================
-// Utilities (XSS-safe escaping + Diacritic-aware highlighting)
+// Utilities (XSS-safe escaping + Strict Per-Connector URL Checks)
 // ============================================================
 function escapeHtml(str) {
   return String(str ?? '')
@@ -124,6 +168,32 @@ function safeShamelaUrl(url, bookId, pageId) {
   return '#';
 }
 
+function isUrlAllowedByServer(url, serverId = '') {
+  const candidate = String(url || '').trim();
+  if (!candidate || /[\s<>"]/.test(candidate)) return false;
+  if (/^(?:javascript|data|vbscript|file):/i.test(candidate)) return false;
+  if (DEFAULT_SHAMELA_PATTERN.test(candidate)) return true;
+  if (!candidate.startsWith('https://')) return false;
+
+  const serversToCheck = serverId
+    ? [state.serverMap.get(serverId)].filter(Boolean)
+    : state.servers;
+  for (const srv of serversToCheck) {
+    for (const pat of srv.allowedCitationPatterns || []) {
+      try {
+        if (new RegExp(pat).test(candidate)) return true;
+      } catch {
+        // ignore invalid regex
+      }
+    }
+  }
+  return false;
+}
+
+function safeAcademicUrl(url, serverId = '') {
+  return isUrlAllowedByServer(url, serverId) ? String(url).trim() : '#';
+}
+
 function toArabicDigits(n) {
   return String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 }
@@ -134,7 +204,6 @@ function formatLatency(ms) {
   return `${toArabicDigits((ms / 1000).toFixed(1))} ث`;
 }
 
-// Highlight Arabic search terms even when the book text carries tashkeel/diacritics
 function highlightArabic(rawText, keywords = []) {
   const safe = escapeHtml(rawText || '');
   const terms = [...new Set(
@@ -167,22 +236,34 @@ function highlightArabic(rawText, keywords = []) {
   }
 }
 
-// Minimal safe Markdown renderer for Hybrid LLM synthesis (only allows Shamela links!)
-function renderSafeMarkdown(md, onVerifiedUrls) {
+// Safe Markdown renderer with per-connector strict URL allowlisting
+function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
   const lines = escapeHtml(md || '').split(/\r?\n/);
   const html = [];
   let inList = false;
 
   const inline = (line) => {
     let s = line;
-    // Bold **text**
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    // Citation links [[label](url)] or [label](https://shamela.ws/book/...)
-    s = s.replace(/\[?\[([^\]]+)\]\((https:\/\/shamela\.ws\/book\/(\d+)\/(\d+))\)\]?/g, (_, label, url, bookId, pageId) => {
-      const trusted = !onVerifiedUrls || onVerifiedUrls.has(url);
+    s = s.replace(/\[?\[([^\]]+)\]\(([^)\s]+)\)\]?/g, (_, label, rawUrl) => {
+      const decodedUrl = rawUrl.replace(/&amp;/g, '&');
+      const shamelaMatch = decodedUrl.match(/^https?:\/\/shamela\.ws\/book\/(\d+)\/(\d+)$/);
+      const allowed = isUrlAllowedByServer(decodedUrl);
+      const inEvidence = !verifiedUrlsSet || verifiedUrlsSet.has(decodedUrl);
+      const trusted = allowed && inEvidence;
       const cls = trusted ? 'cite-link' : 'cite-link unverified';
-      const titleAttr = trusted ? 'فتح في مقعد القراءة' : 'تحذير: رابط غير مطابق لسجل البحث';
-      return `<a href="${url}" class="${cls}" data-book-id="${bookId}" data-page-id="${pageId}" title="${titleAttr}">${label}</a>`;
+
+      if (shamelaMatch && trusted) {
+        return `<a href="${escapeHtml(decodedUrl)}" class="${cls}" data-book-id="${shamelaMatch[1]}" data-page-id="${shamelaMatch[2]}" title="فتح في مقعد القراءة">${label}</a>`;
+      }
+      if (trusted && evidenceByUrl.has(decodedUrl)) {
+        const ev = evidenceByUrl.get(decodedUrl);
+        return `<a href="${escapeHtml(decodedUrl)}" class="${cls}" data-ext-url="${escapeHtml(decodedUrl)}" data-server-id="${escapeHtml(ev.serverId || '')}" title="فتح المصدر في مقعد القراءة">${label}</a>`;
+      }
+      if (trusted) {
+        return `<a href="${escapeHtml(decodedUrl)}" class="${cls}" target="_blank" rel="noopener noreferrer" title="فتح رابط المصدر الموثّق">${label}</a>`;
+      }
+      return `<a href="#" class="${cls}" data-blocked="true" title="تحذير: رابط غير مطابق لقائمة المصادر الموثّقة">${label}</a>`;
     });
     return s;
   };
@@ -229,20 +310,39 @@ async function copyText(text, okMsg = 'تم النسخ') {
 }
 
 // ============================================================
-// Preferences & Local Session Storage (read-only server!)
+// Preferences & Local Session Storage (backward compatible)
 // ============================================================
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     if (p.theme === 'dark' || p.theme === 'light') state.theme = p.theme;
     if (Number.isFinite(p.readSize)) state.readSize = Math.min(28, Math.max(16, p.readSize));
+    if (p.scopeMode === 'custom' || p.scopeMode === 'domain') state.scopeMode = p.scopeMode;
+    if (typeof p.specialization === 'string') state.specialization = p.specialization;
+    if (Array.isArray(p.customServerIds)) {
+      state.customServerIds = p.customServerIds.filter((x) => typeof x === 'string').slice(0, state.maxActiveServers);
+    }
+    if (Array.isArray(p.customStacks)) {
+      state.customStacks = p.customStacks
+        .filter((st) => st && typeof st.name === 'string' && Array.isArray(st.serverIds))
+        .slice(0, 20);
+    }
+    if (typeof p.activeCustomStackName === 'string') state.activeCustomStackName = p.activeCustomStackName;
   } catch {}
   applyPrefs();
 }
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ theme: state.theme, readSize: state.readSize }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      theme: state.theme,
+      readSize: state.readSize,
+      scopeMode: state.scopeMode,
+      specialization: state.specialization,
+      customServerIds: state.customServerIds,
+      customStacks: state.customStacks,
+      activeCustomStackName: state.activeCustomStackName,
+    }));
   } catch {}
 }
 
@@ -312,41 +412,251 @@ function renderHistory() {
 }
 
 // ============================================================
-// Scope / Options helpers
+// Scope / 21 Specializations / Independent Custom Server Stack
 // ============================================================
+function getActiveServerIds() {
+  if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
+    return [...state.customServerIds];
+  }
+  const spec = state.specializations.find((s) => s.id === state.specialization);
+  if (spec) return [...spec.defaultServerIds];
+  return ['shamela'];
+}
+
+function isShamelaActive() {
+  return getActiveServerIds().includes('shamela');
+}
+
+function updateDisclaimer() {
+  const spec = state.scopeMode === 'domain'
+    ? state.specializations.find((s) => s.id === state.specialization)
+    : null;
+  if (spec?.disclaimerAr) {
+    els.composerDisclaimer.textContent = spec.disclaimerAr;
+    return;
+  }
+  const ids = new Set(getActiveServerIds());
+  if (ids.has('pubmed') || ids.has('europepmc') || ids.has('clinicaltrials') || ids.has('openfda') || ids.has('who_gho')) {
+    els.composerDisclaimer.textContent = 'المحتوى الطبي لأغراض البحث الأكاديمي فقط وليس تشخيصًا أو وصفًا علاجيًا · راجع المصادر الأولية والمختصين';
+  } else if (ids.has('courtlistener')) {
+    els.composerDisclaimer.textContent = 'المحتوى القانوني لأغراض البحث الأكاديمي المقارن فقط وليس استشارةً قانونيةً · تحقّق من النصوص الرسمية';
+  } else if (ids.has('shamela') || ids.has('quran_mcp')) {
+    els.composerDisclaimer.textContent = DEFAULT_SHAMELA_DISCLAIMER;
+  } else {
+    els.composerDisclaimer.textContent = 'أداة بحث أكاديمي موثّقة بالقراءة فقط · راجع المصدر الأصلي وتحقق من السياق والأرقام قبل الاعتماد العلمي';
+  }
+}
+
+function renderDomainSummary() {
+  const spec = state.specializations.find((s) => s.id === state.specialization);
+  const showShamela = isShamelaActive();
+  if (els.shamelaScopeFields) els.shamelaScopeFields.hidden = !showShamela;
+  if (els.btnFieldToggle) els.btnFieldToggle.hidden = !showShamela;
+
+  if (!spec) {
+    els.domainServersSummary.hidden = true;
+    els.domainServersSummary.innerHTML = '';
+    els.domainCoverageNote.hidden = true;
+    els.domainCoverageNote.textContent = '';
+    return;
+  }
+  els.domainServersSummary.hidden = false;
+  els.domainServersSummary.innerHTML = spec.defaultServerIds.map((id) => {
+    const srv = state.serverMap.get(id);
+    const label = srv ? srv.nameAr : id;
+    return `<span class="server-tag">${escapeHtml(label)}</span>`;
+  }).join('');
+  if (spec.coverageNoteAr) {
+    els.domainCoverageNote.hidden = false;
+    els.domainCoverageNote.textContent = spec.coverageNoteAr;
+  } else {
+    els.domainCoverageNote.hidden = true;
+  }
+}
+
+function renderCustomServersList() {
+  els.customServerCount.textContent = `${toArabicDigits(state.customServerIds.length)} / ${toArabicDigits(state.maxActiveServers)}`;
+  const groups = new Map();
+  for (const srv of state.servers) {
+    const g = srv.groupAr || 'خوادم أخرى';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(srv);
+  }
+  els.customServersList.innerHTML = '';
+  for (const [groupName, list] of groups.entries()) {
+    const section = document.createElement('div');
+    section.className = 'custom-server-group';
+    section.innerHTML = `<h3 class="custom-group-title">${escapeHtml(groupName)}</h3>`;
+    const grid = document.createElement('div');
+    grid.className = 'custom-server-grid';
+
+    for (const srv of list) {
+      const checked = state.customServerIds.includes(srv.id);
+      const disabled = !srv.available;
+      const label = document.createElement('label');
+      label.className = `custom-server-item${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}`;
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = checked;
+      cb.disabled = disabled;
+      cb.value = srv.id;
+      cb.addEventListener('change', () => {
+        if (cb.checked) {
+          if (state.customServerIds.length >= state.maxActiveServers) {
+            cb.checked = false;
+            els.customStackHint.textContent = `الحد الأقصى هو ${toArabicDigits(state.maxActiveServers)} خوادم في الاستعلام الواحد للحفاظ على السرعة وجودة التوثيق.`;
+            els.customStackHint.hidden = false;
+            return;
+          }
+          els.customStackHint.hidden = true;
+          if (!state.customServerIds.includes(srv.id)) state.customServerIds.push(srv.id);
+        } else {
+          els.customStackHint.hidden = true;
+          state.customServerIds = state.customServerIds.filter((id) => id !== srv.id);
+        }
+        state.activeCustomStackName = '';
+        savePrefs();
+        renderCustomServersList();
+        renderActiveFilters();
+      });
+
+      const textWrap = document.createElement('span');
+      const statusText = disabled ? `يتطلب ${srv.envKeyName}` : (srv.transport === 'mcp' ? 'MCP · قراءة فقط' : 'REST · مفتوح');
+      textWrap.innerHTML = `<strong>${escapeHtml(srv.nameAr)}</strong><span class="custom-server-meta">${escapeHtml(statusText)}</span>`;
+      label.appendChild(cb);
+      label.appendChild(textWrap);
+      grid.appendChild(label);
+    }
+    section.appendChild(grid);
+    els.customServersList.appendChild(section);
+  }
+}
+
+function renderSavedStacks() {
+  els.savedStacksList.innerHTML = '';
+  for (const st of state.customStacks) {
+    const chip = document.createElement('div');
+    chip.className = 'saved-stack-chip';
+    const loadBtn = document.createElement('button');
+    loadBtn.type = 'button';
+    loadBtn.className = 'saved-stack-load';
+    loadBtn.textContent = `${st.name} (${toArabicDigits(st.serverIds.length)})`;
+    loadBtn.addEventListener('click', () => {
+      state.scopeMode = 'custom';
+      state.customServerIds = st.serverIds.filter((id) => state.serverMap.get(id)?.available).slice(0, state.maxActiveServers);
+      state.activeCustomStackName = st.name;
+      els.customStackHint.hidden = true;
+      savePrefs();
+      renderCustomServersList();
+      renderActiveFilters();
+      showToast(`فُعّل الهيكل: ${st.name}`);
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'saved-stack-del';
+    delBtn.textContent = '×';
+    delBtn.setAttribute('aria-label', `حذف هيكل ${st.name}`);
+    delBtn.addEventListener('click', () => {
+      state.customStacks = state.customStacks.filter((item) => item.id !== st.id);
+      if (state.activeCustomStackName === st.name) state.activeCustomStackName = '';
+      savePrefs();
+      renderSavedStacks();
+      renderActiveFilters();
+    });
+    chip.appendChild(loadBtn);
+    chip.appendChild(delBtn);
+    els.savedStacksList.appendChild(chip);
+  }
+}
+
+function switchScopeTab(mode) {
+  state.scopeMode = mode === 'custom' ? 'custom' : 'domain';
+  const isCustom = state.scopeMode === 'custom';
+  els.tabBtnDomain.classList.toggle('active', !isCustom);
+  els.tabBtnDomain.setAttribute('aria-selected', String(!isCustom));
+  els.tabBtnCustom.classList.toggle('active', isCustom);
+  els.tabBtnCustom.setAttribute('aria-selected', String(isCustom));
+  els.scopeTabDomain.hidden = isCustom;
+  els.scopeTabCustom.hidden = !isCustom;
+  savePrefs();
+  renderDomainSummary();
+  renderActiveFilters();
+}
+
 function getOptions() {
   const catVal = els.categorySelect.value;
-  return {
+  const opts = {
     field: state.field,
     difficulty: els.difficultySelect.value || 'auto',
     category_ids: catVal ? [Number(catVal)] : [],
     author_query: els.authorInput.value.trim(),
     book_query: els.bookInput.value.trim(),
   };
+  if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
+    opts.serverIds = [...state.customServerIds];
+  } else if (state.specialization) {
+    opts.specialization = state.specialization;
+  }
+  return opts;
 }
 
 function renderActiveFilters() {
   const opts = getOptions();
   const chips = [];
-  if (opts.category_ids.length) {
-    const cat = state.categories.find((c) => c.id === opts.category_ids[0]);
-    chips.push({ label: `القسم: ${cat ? cat.name : opts.category_ids[0]}`, clear: () => { els.categorySelect.value = ''; } });
-  }
-  if (opts.difficulty !== 'auto') {
-    const map = { easy: 'سهل', medium: 'متوسط', hard: 'عميق' };
-    chips.push({ label: `العمق: ${map[opts.difficulty] || opts.difficulty}`, clear: () => { els.difficultySelect.value = 'auto'; } });
-  }
-  if (opts.author_query) {
-    chips.push({ label: `المؤلف: ${opts.author_query}`, clear: () => { els.authorInput.value = ''; } });
-  }
-  if (opts.book_query) {
-    chips.push({ label: `الكتاب: ${opts.book_query}`, clear: () => { els.bookInput.value = ''; } });
-  }
-  if (opts.field === 'footnotes') {
-    chips.push({ label: 'النطاق: حواشي المحققين', clear: () => { setField('body'); } });
+
+  if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
+    const label = state.activeCustomStackName
+      ? `هيكل: ${state.activeCustomStackName} (${toArabicDigits(state.customServerIds.length)})`
+      : `هيكل مخصّص (${toArabicDigits(state.customServerIds.length)} خوادم)`;
+    chips.push({
+      label,
+      clear: () => {
+        state.customServerIds = [];
+        state.activeCustomStackName = '';
+        switchScopeTab('domain');
+        renderCustomServersList();
+      },
+    });
+  } else if (state.specialization) {
+    const spec = state.specializations.find((s) => s.id === state.specialization);
+    if (spec) {
+      chips.push({
+        label: `التخصص: ${spec.nameAr}`,
+        clear: () => {
+          state.specialization = '';
+          els.specializationSelect.value = '';
+          savePrefs();
+          renderDomainSummary();
+        },
+      });
+    }
   }
 
-  els.scopeBtnLabel.textContent = chips.length ? `نطاق البحث (${toArabicDigits(chips.length)})` : 'نطاق البحث';
+  if (isShamelaActive()) {
+    if (opts.category_ids.length) {
+      const cat = state.categories.find((c) => c.id === opts.category_ids[0]);
+      chips.push({ label: `القسم: ${cat ? cat.name : opts.category_ids[0]}`, clear: () => { els.categorySelect.value = ''; } });
+    }
+    if (opts.difficulty !== 'auto') {
+      const map = { easy: 'سهل', medium: 'متوسط', hard: 'عميق' };
+      chips.push({ label: `العمق: ${map[opts.difficulty] || opts.difficulty}`, clear: () => { els.difficultySelect.value = 'auto'; } });
+    }
+    if (opts.author_query) {
+      chips.push({ label: `المؤلف: ${opts.author_query}`, clear: () => { els.authorInput.value = ''; } });
+    }
+    if (opts.book_query) {
+      chips.push({ label: `الكتاب: ${opts.book_query}`, clear: () => { els.bookInput.value = ''; } });
+    }
+    if (opts.field === 'footnotes') {
+      chips.push({ label: 'النطاق: حواشي المحققين', clear: () => { setField('body'); } });
+    }
+  }
+
+  renderDomainSummary();
+  updateDisclaimer();
+
+  els.scopeBtnLabel.textContent = chips.length ? `المصادر والنطاق (${toArabicDigits(chips.length)})` : 'المصادر والنطاق';
   if (!chips.length) {
     els.activeFilters.hidden = true;
     els.activeFilters.innerHTML = '';
@@ -376,9 +686,29 @@ function setField(field) {
 }
 
 // ============================================================
-// Rendering Turns (Antigravity Quiet Tool Trail + Verbatim Cards)
+// Translation API helper
 // ============================================================
-function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification = null, plan = null) {
+async function requestTranslation({ sourceId, title = '', text, sourceLang = 'en', targetLang = 'ar', domainId = '', kind = 'source' }) {
+  const res = await fetch('/api/translate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sourceId, title, text, sourceLang, targetLang, domainId, kind }),
+  });
+  const data = await readApiJson(res);
+  if (res.status === 400 && data.error === 'LLM_NOT_CONFIGURED') {
+    openLlmModal();
+    throw new Error('لم يُضبط مفتاح LLM أو الترجمة على الخادم بعد.');
+  }
+  if (!res.ok) {
+    throw new Error(data.message || data.error || 'تعذّر إتمام الترجمة.');
+  }
+  return data;
+}
+
+// ============================================================
+// Rendering Turns
+// ============================================================
+function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification = null, plan = null, activeServers = null) {
   const wrapper = document.createElement('div');
   wrapper.className = 'tool-disclosure';
 
@@ -386,16 +716,19 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   const totalOpened = toolTrail.reduce((acc, t) => acc + (t.summary?.opened || 0), 0);
   const okAll = toolTrail.every((t) => t.ok !== false);
 
-  const parts = ['بحث في المكتبة الشاملة'];
+  const labelRoot = Array.isArray(activeServers) && activeServers.length > 1
+    ? `بحث في ${toArabicDigits(activeServers.length)} مصادر`
+    : (activeServers?.[0]?.nameAr ? `بحث في ${activeServers[0].nameAr}` : 'بحث في المكتبة الشاملة');
+  const parts = [labelRoot];
   if (totalLatencyMs) parts.push(formatLatency(totalLatencyMs));
-  if (totalOpened) parts.push(`${toArabicDigits(totalOpened)} نصوص مفتوحة`);
+  if (totalOpened) parts.push(`${toArabicDigits(totalOpened)} سجلًا مفتوحًا`);
   if (totalHits) parts.push(`${toArabicDigits(totalHits)} نتيجة`);
 
   const badgeHtml = verification && !verification.allVerified
     ? `<span class="tool-status-badge warn">رابط غير مطابَق (${toArabicDigits(verification.unverifiedCount)})</span>`
     : okAll
       ? '<span class="tool-status-badge">تحقق العزو: مطابق</span>'
-      : '<span class="tool-status-badge warn">تنبيه أداة</span>';
+      : '<span class="tool-status-badge warn">تدهور جزئي في أحد الخوادم</span>';
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -430,12 +763,13 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   for (const t of toolTrail) {
     const step = document.createElement('div');
     step.className = 'tool-step';
+    const toolLabel = t.server ? `${t.name} (${t.server})` : t.name;
     step.innerHTML = `
       <div class="tool-step-head">
-        <code>${escapeHtml(t.name)}</code>
-        <span class="tool-step-meta">${t.ok === false ? 'فشل' : formatLatency(t.latencyMs)}${t.cached ? ' · مخبّأ' : ''}</span>
+        <code>${escapeHtml(toolLabel)}</code>
+        <span class="tool-step-meta">${t.ok === false ? 'تعذّر مؤقتًا' : formatLatency(t.latencyMs)}${t.cached ? ' · مخبّأ' : ''}</span>
       </div>
-      <pre class="tool-args-pre">${escapeHtml(JSON.stringify(t.args, null, 2))}</pre>
+      <pre class="tool-args-pre">${escapeHtml(JSON.stringify(t.args || {}, null, 2))}</pre>
       ${t.error ? `<div class="tool-error-line">${escapeHtml(t.error)}</div>` : ''}
     `;
     details.appendChild(step);
@@ -454,44 +788,126 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   return wrapper;
 }
 
-function createEvidenceCard(ev, idx, keywords = []) {
+function createEvidenceCard(ev, idx, keywords = [], turn = null) {
+  const isShamela = !ev.serverId || ev.serverId === 'shamela';
   const card = document.createElement('article');
   card.className = 'evidence-card';
-  const citeLabel = ev.citation?.label || `المصدر (${ev.book_id}:${ev.page_id})`;
-  const citeMd = ev.citation?.markdown || `[${citeLabel}](https://shamela.ws/book/${ev.book_id}/${ev.page_id})`;
-  const isMain = ev.layer === 'main' || ev.layer === 'primary';
-  const trimmedText = (ev.text || '').length > 680 ? `${ev.text.slice(0, 680)}…` : (ev.text || '');
+
+  if (isShamela) {
+    const citeLabel = ev.citation?.label || `المصدر (${ev.book_id}:${ev.page_id})`;
+    const citeMd = ev.citation?.markdown || `[${citeLabel}](https://shamela.ws/book/${ev.book_id}/${ev.page_id})`;
+    const isMain = ev.layer === 'main' || ev.layer === 'primary';
+    const trimmedText = (ev.text || '').length > 680 ? `${ev.text.slice(0, 680)}…` : (ev.text || '');
+
+    card.innerHTML = `
+      <div class="ev-header">
+        <div class="ev-book-wrap">
+          <span class="ev-index">${toArabicDigits(idx + 1)}</span>
+          <h3 class="ev-title">${escapeHtml(ev.title || citeLabel)}</h3>
+          ${ev.author ? `<span class="ev-author">— ${escapeHtml(ev.author)}</span>` : ''}
+        </div>
+        <div class="ev-badges">
+          <span class="layer-badge ${isMain ? 'main' : ''}">${isMain ? 'مصدر رئيسي' : 'مصدر مساند'}</span>
+        </div>
+      </div>
+      <p class="ev-excerpt">${highlightArabic(trimmedText, keywords)}</p>
+      <div class="ev-footer">
+        <span class="ev-cite-text">${escapeHtml(citeLabel)}</span>
+        <div class="ev-actions">
+          <button type="button" class="pill-btn subtle btn-open-reader">فتح الصفحة والحاشية</button>
+          <button type="button" class="pill-btn subtle btn-copy-cite">نسخ العزو</button>
+        </div>
+      </div>
+    `;
+    card.querySelector('.btn-open-reader').addEventListener('click', () => {
+      openReader({
+        book_id: ev.book_id,
+        page_id: ev.page_id,
+        title: ev.title || citeLabel,
+        author: ev.author || '',
+        citation: ev.citation,
+        initialTab: 'body',
+      });
+    });
+    card.querySelector('.btn-copy-cite').addEventListener('click', () => {
+      copyText(citeMd, 'نُسخ العزو بصيغة Markdown');
+    });
+    return card;
+  }
+
+  // External / non-Shamela evidence card
+  const isForeign = ev.lang && ev.lang !== 'ar';
+  const origTitle = ev.originalTitle || ev.title || ev.citation?.label || 'مصدر أكاديمي';
+  const origText = ev.originalText || ev.text || '';
+  const showingTranslated = Boolean(ev._showingTranslated && ev._translatedText);
+  const displayTitle = showingTranslated && ev._translatedTitle ? ev._translatedTitle : origTitle;
+  const displayText = showingTranslated ? ev._translatedText : (origText.length > 680 ? `${origText.slice(0, 680)}…` : origText);
+  const metaParts = [ev.author, ev.venue, ev.year].filter(Boolean);
+  const citeLabel = ev.citation?.label || origTitle;
+  const citeMd = ev.citation?.markdown || citeLabel;
 
   card.innerHTML = `
     <div class="ev-header">
       <div class="ev-book-wrap">
         <span class="ev-index">${toArabicDigits(idx + 1)}</span>
-        <h3 class="ev-title">${escapeHtml(ev.title || citeLabel)}</h3>
-        ${ev.author ? `<span class="ev-author">— ${escapeHtml(ev.author)}</span>` : ''}
+        <h3 class="ev-title${(!showingTranslated && isForeign) ? ' ltr-prose' : ''}">${escapeHtml(displayTitle)}</h3>
       </div>
       <div class="ev-badges">
-        <span class="layer-badge ${isMain ? 'main' : ''}">${isMain ? 'مصدر رئيسي' : 'مصدر مساند'}</span>
+        <span class="ev-server-badge">${escapeHtml(ev.serverNameAr || ev.serverId)}</span>
       </div>
     </div>
-    <p class="ev-excerpt">${highlightArabic(trimmedText, keywords)}</p>
+    ${metaParts.length ? `<p class="ev-meta-line">${escapeHtml(metaParts.join(' · '))}</p>` : ''}
+    <p class="ev-excerpt${(!showingTranslated && isForeign) ? ' ltr-prose' : ''}">${escapeHtml(displayText)}</p>
     <div class="ev-footer">
       <span class="ev-cite-text">${escapeHtml(citeLabel)}</span>
       <div class="ev-actions">
-        <button type="button" class="pill-btn subtle btn-open-reader">فتح الصفحة والحاشية</button>
+        ${isForeign ? `<button type="button" class="pill-btn subtle btn-toggle-ev-lang">${showingTranslated ? 'النص الأصلي' : 'الترجمة العربية'}</button>` : ''}
+        <button type="button" class="pill-btn subtle btn-open-ext-reader">فتح في مقعد القراءة</button>
         <button type="button" class="pill-btn subtle btn-copy-cite">نسخ العزو</button>
       </div>
     </div>
   `;
 
-  card.querySelector('.btn-open-reader').addEventListener('click', () => {
-    openReader({
-      book_id: ev.book_id,
-      page_id: ev.page_id,
-      title: ev.title || citeLabel,
-      author: ev.author || '',
-      citation: ev.citation,
-      initialTab: 'body',
+  if (isForeign) {
+    const langBtn = card.querySelector('.btn-toggle-ev-lang');
+    langBtn.addEventListener('click', async () => {
+      if (ev._showingTranslated) {
+        ev._showingTranslated = false;
+        card.replaceWith(createEvidenceCard(ev, idx, keywords, turn));
+        return;
+      }
+      if (ev._translatedText) {
+        ev._showingTranslated = true;
+        card.replaceWith(createEvidenceCard(ev, idx, keywords, turn));
+        return;
+      }
+      langBtn.disabled = true;
+      langBtn.textContent = 'جارٍ الترجمة…';
+      try {
+        const res = await requestTranslation({
+          sourceId: ev.id || `${ev.serverId}:${ev.recordId}`,
+          title: origTitle,
+          text: origText.slice(0, 6000),
+          sourceLang: ev.lang || 'en',
+          targetLang: 'ar',
+          domainId: turn?.specialization?.id || state.specialization || '',
+          kind: 'source',
+        });
+        ev._translatedTitle = res.translatedTitle || origTitle;
+        ev._translatedText = res.translatedText;
+        ev._showingTranslated = true;
+        saveSessions();
+        card.replaceWith(createEvidenceCard(ev, idx, keywords, turn));
+      } catch (err) {
+        langBtn.disabled = false;
+        langBtn.textContent = 'الترجمة العربية';
+        showToast(friendlyErrorMessage(err));
+      }
     });
+  }
+
+  card.querySelector('.btn-open-ext-reader').addEventListener('click', () => {
+    openAcademicReader(ev, turn?.specialization?.id || state.specialization || '');
   });
   card.querySelector('.btn-copy-cite').addEventListener('click', () => {
     copyText(citeMd, 'نُسخ العزو بصيغة Markdown');
@@ -535,13 +951,11 @@ function createCompactRow(item, keywords = []) {
 function renderTurnElement(turn) {
   const frag = document.createDocumentFragment();
 
-  // User turn
   const uDiv = document.createElement('div');
   uDiv.className = 'turn-user';
   uDiv.innerHTML = `<div class="user-bubble">${escapeHtml(turn.question)}</div>`;
   frag.appendChild(uDiv);
 
-  // Agent turn
   const aDiv = document.createElement('div');
   aDiv.className = 'turn-agent';
 
@@ -553,12 +967,10 @@ function renderTurnElement(turn) {
 
   const keywords = turn.plan?.keywords || [turn.question];
 
-  // 1. Antigravity collapsed tool trail
   if (turn.toolTrail?.length) {
-    aDiv.appendChild(createToolDisclosure(turn.toolTrail, turn.totalLatencyMs, turn.verification, turn.plan));
+    aDiv.appendChild(createToolDisclosure(turn.toolTrail, turn.totalLatencyMs, turn.verification, turn.plan, turn.activeServers));
   }
 
-  // 2. Greeting / conversational reply (no empty-search card)
   if (turn.mode === 'greeting' && turn.reply) {
     const prose = document.createElement('div');
     prose.className = 'agent-prose';
@@ -568,60 +980,133 @@ function renderTurnElement(turn) {
     return frag;
   }
 
-  // 3. Hybrid answer and citation verification
   if (turn.mode === 'hybrid' && turn.answer) {
     const verifiedSet = new Set();
-    for (const s of turn.evidenceSources || []) if (s.citation?.url) verifiedSet.add(s.citation.url);
-    for (const l of turn.layers || []) for (const it of l.items || []) if (it.citation?.url) verifiedSet.add(it.citation.url);
+    const evidenceByUrl = new Map();
+    for (const s of turn.evidenceSources || []) {
+      if (s.citation?.url) {
+        verifiedSet.add(s.citation.url);
+        evidenceByUrl.set(s.citation.url, s);
+      }
+    }
+    for (const l of turn.layers || []) {
+      for (const it of l.items || []) {
+        if (it.citation?.url) verifiedSet.add(it.citation.url);
+      }
+    }
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'answer-toolbar';
+    const langBtn = document.createElement('button');
+    langBtn.type = 'button';
+    langBtn.className = 'pill-btn subtle btn-answer-lang';
+    langBtn.textContent = turn._showingOriginalAnswer ? 'العودة إلى العربية' : 'عرض باللغة الأصلية';
+    toolbar.appendChild(langBtn);
 
     const prose = document.createElement('div');
-    prose.className = 'agent-prose';
-    prose.innerHTML = renderSafeMarkdown(turn.answer, verifiedSet);
-    // Wire inline citation links to open directly in Reading Drawer!
-    prose.querySelectorAll('a.cite-link').forEach((a) => {
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        const bookId = Number(a.dataset.bookId);
-        const pageId = Number(a.dataset.pageId);
-        if (bookId && pageId) {
-          openReader({ book_id: bookId, page_id: pageId, title: a.textContent.trim(), initialTab: 'body' });
+    prose.className = `agent-prose${turn._showingOriginalAnswer ? ' ltr-prose' : ''}`;
+    const wireProseLinks = () => {
+      prose.querySelectorAll('a.cite-link').forEach((a) => {
+        if (a.dataset.blocked === 'true') {
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            showToast('هذا الرابط غير مطابق لقائمة المصادر الموثّقة.');
+          });
+          return;
+        }
+        if (a.dataset.bookId && a.dataset.pageId) {
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            openReader({ book_id: Number(a.dataset.bookId), page_id: Number(a.dataset.pageId), title: a.textContent.trim(), initialTab: 'body' });
+          });
+        } else if (a.dataset.extUrl && evidenceByUrl.has(a.dataset.extUrl)) {
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            openAcademicReader(evidenceByUrl.get(a.dataset.extUrl), turn.specialization?.id || state.specialization || '');
+          });
         }
       });
+    };
+
+    const renderAnswerText = () => {
+      const content = turn._showingOriginalAnswer && turn.originalLangAnswer ? turn.originalLangAnswer : turn.answer;
+      prose.classList.toggle('ltr-prose', Boolean(turn._showingOriginalAnswer && (turn.primarySourceLang || 'en') !== 'ar'));
+      prose.innerHTML = renderSafeMarkdown(content, verifiedSet, evidenceByUrl);
+      wireProseLinks();
+    };
+    renderAnswerText();
+
+    langBtn.addEventListener('click', async () => {
+      if (turn._showingOriginalAnswer) {
+        turn._showingOriginalAnswer = false;
+        langBtn.textContent = 'عرض باللغة الأصلية';
+        renderAnswerText();
+        return;
+      }
+      if (turn.originalLangAnswer) {
+        turn._showingOriginalAnswer = true;
+        langBtn.textContent = 'العودة إلى العربية';
+        renderAnswerText();
+        return;
+      }
+      const targetLang = turn.primarySourceLang && turn.primarySourceLang !== 'ar' ? turn.primarySourceLang : 'en';
+      langBtn.disabled = true;
+      langBtn.textContent = 'جارٍ التحويل…';
+      try {
+        const res = await requestTranslation({
+          sourceId: `answer:${turn.question.slice(0, 60)}`,
+          text: turn.answer,
+          sourceLang: 'ar',
+          targetLang,
+          domainId: turn.specialization?.id || state.specialization || '',
+          kind: 'answer',
+        });
+        turn.originalLangAnswer = res.translatedText;
+        turn._showingOriginalAnswer = true;
+        saveSessions();
+        langBtn.textContent = 'العودة إلى العربية';
+        renderAnswerText();
+      } catch (err) {
+        langBtn.textContent = 'عرض باللغة الأصلية';
+        showToast(friendlyErrorMessage(err));
+      } finally {
+        langBtn.disabled = false;
+      }
     });
+
+    aDiv.appendChild(toolbar);
     aDiv.appendChild(prose);
 
     if (turn.verification && turn.verification.total > 0) {
       const vn = document.createElement('div');
       vn.className = `verify-note${turn.verification.allVerified ? '' : ' warn'}`;
       vn.innerHTML = turn.verification.allVerified
-        ? `<span>تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لسجل الشاملة</span>`
-        : `<span>تنبيه: ${toArabicDigits(turn.verification.unverifiedCount)} إحالة لم تتطابق حرفيًا مع نتائج الأدوات</span>`;
+        ? `<span>تم التحقق من مطابقة جميع الإحالات (${toArabicDigits(turn.verification.verifiedCount)}) لقوائم المصادر الموثّقة</span>`
+        : `<span>تنبيه: ${toArabicDigits(turn.verification.unverifiedCount)} إحالة لم تتطابق مع نتائج الأدوات أو القائمة البيضاء</span>`;
       aDiv.appendChild(vn);
     }
   }
 
-  // 4. Sources from current and saved sessions
   const openedSources = turn.evidenceSources || [];
   if (openedSources.length > 0) {
     const grp = document.createElement('div');
     grp.className = 'evidence-group';
     grp.innerHTML = `
       <div class="group-heading">
-        <span>نصوصٌ مفتوحة حرفيًا من صفحات المصدر</span>
+        <span>المصادر والنصوص المسترجعة</span>
         <span class="group-count">${toArabicDigits(openedSources.length)} مواضع</span>
       </div>
     `;
-    openedSources.forEach((ev, i) => grp.appendChild(createEvidenceCard(ev, i, keywords)));
+    openedSources.forEach((ev, i) => grp.appendChild(createEvidenceCard(ev, i, keywords, turn)));
     aDiv.appendChild(grp);
   } else if (turn.mode !== 'greeting' && !(turn.layers?.length) && !turn.answer) {
     const empty = document.createElement('div');
     empty.className = 'empty-result';
-    empty.textContent = 'لم أقف على نتائج مطابقة في نطاق البحث الحالي. تذكّر أن قلة النتائج لا تثبت عدم وجود المسألة في التراث؛ جرّب اختصار العبارة أو إزالة التقييد بالمؤلف أو القسم.';
+    empty.textContent = 'لم أقف على نتائج مطابقة في نطاق البحث الحالي. تذكّر أن قلة النتائج لا تثبت عدم وجود المسألة؛ جرّب اختصار العبارة أو اختيار خوادم أخرى.';
     aDiv.appendChild(empty);
   }
 
-  // 5. Additional previews from layers (not already shown as full evidence cards)
-  const openedKeys = new Set(openedSources.map((s) => `${s.book_id}:${s.page_id}`));
+  const openedKeys = new Set(openedSources.filter((s) => s.book_id && s.page_id).map((s) => `${s.book_id}:${s.page_id}`));
   for (const layer of turn.layers || []) {
     const remaining = (layer.items || []).filter((it) => !openedKeys.has(`${it.book_id}:${it.page_id}`) && !it.opened);
     if (!remaining.length) continue;
@@ -670,8 +1155,19 @@ function renderCurrentSession() {
 }
 
 // ============================================================
-// Reading Drawer (Matn + Footnotes separated!)
+// Reading Drawer (Shamela Matn/Footnotes + External Translated/Original/Parallel)
 // ============================================================
+function configureReaderTabsForMode(mode) {
+  const isShamela = mode === 'shamela';
+  els.readerBodyTab.hidden = !isShamela;
+  els.readerFootnotesTab.hidden = !isShamela;
+  els.readerPageNav.hidden = !isShamela;
+  els.readerTranslatedTab.hidden = isShamela;
+  els.readerOriginalTab.hidden = isShamela;
+  els.readerParallelTab.hidden = isShamela;
+  els.readerExternalLink.textContent = isShamela ? 'فتح في shamela.ws' : 'فتح رابط المصدر';
+}
+
 function switchReaderTab(tab) {
   state.reader.tab = tab;
   document.querySelectorAll('.reader-tab').forEach((b) => {
@@ -679,8 +1175,58 @@ function switchReaderTab(tab) {
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', String(active));
   });
-  els.readerProse.hidden = tab !== 'body';
+  els.readerDrawer.classList.toggle('parallel-open', tab === 'parallel');
+  els.readerProse.hidden = !(tab === 'body' || tab === 'original');
   els.readerFootnotes.hidden = tab !== 'footnotes';
+  els.readerTranslated.hidden = tab !== 'translated';
+  els.readerParallel.hidden = tab !== 'parallel';
+
+  if (tab === 'original') {
+    els.readerProse.textContent = state.reader.originalText || state.reader.body || 'لا يوجد نص متاح.';
+    els.readerProse.classList.toggle('ltr-prose', state.reader.lang !== 'ar');
+  } else if (tab === 'body') {
+    els.readerProse.classList.remove('ltr-prose');
+    els.readerProse.textContent = state.reader.body || 'لا يوجد نص في متن هذه الصفحة.';
+  } else if (tab === 'translated') {
+    els.readerTranslated.textContent = state.reader.translatedText || 'انقر لترجمة النص…';
+    if (!state.reader.translatedText && state.reader.mode === 'external' && state.reader.originalText && state.reader.lang !== 'ar') {
+      void loadReaderTranslation();
+    }
+  } else if (tab === 'parallel') {
+    els.readerParallelOrig.textContent = state.reader.originalText || '';
+    els.readerParallelOrig.classList.toggle('ltr-prose', state.reader.lang !== 'ar');
+    els.readerParallelAr.textContent = state.reader.translatedText || 'جارٍ إعداد الترجمة العربية…';
+    if (!state.reader.translatedText && state.reader.mode === 'external' && state.reader.originalText && state.reader.lang !== 'ar') {
+      void loadReaderTranslation();
+    }
+  }
+}
+
+async function loadReaderTranslation() {
+  if (!state.reader.originalText) return;
+  els.readerLoadingText.textContent = 'يُترجم النص ترجمةً أكاديمية دقيقة…';
+  els.readerLoading.hidden = false;
+  try {
+    const res = await requestTranslation({
+      sourceId: `${state.reader.serverId}:${state.reader.recordId}`,
+      title: state.reader.originalTitle || state.reader.title,
+      text: state.reader.originalText.slice(0, 8000),
+      sourceLang: state.reader.lang || 'en',
+      targetLang: 'ar',
+      domainId: state.specialization || '',
+      kind: 'source',
+    });
+    state.reader.translatedTitle = res.translatedTitle || state.reader.title;
+    state.reader.translatedText = res.translatedText;
+    els.readerTranslated.textContent = res.translatedText;
+    els.readerParallelAr.textContent = res.translatedText;
+  } catch (err) {
+    const msg = `تعذّرت الترجمة: ${friendlyErrorMessage(err)}`;
+    els.readerTranslated.textContent = msg;
+    els.readerParallelAr.textContent = msg;
+  } finally {
+    els.readerLoading.hidden = true;
+  }
 }
 
 function friendlyErrorMessage(rawMsg) {
@@ -691,7 +1237,7 @@ function friendlyErrorMessage(rawMsg) {
   }
   if (!msg) return 'حدث خطأ غير متوقع؛ أعد المحاولة بعد لحظات.';
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
-    return 'تعذّر الوصول إلى الخادم مؤقتًا. تأكّد من استمرار تشغيل الخادم والاتصال بالإنترنت ثم أعد المحاولة.';
+    return 'تعذّر الوصول إلى الخادم مؤقتًا. تأكّد من استمرار تشغيل الخادم ثم أعد المحاولة.';
   }
   if (msg.startsWith('{')) {
     try {
@@ -700,7 +1246,7 @@ function friendlyErrorMessage(rawMsg) {
         const secs = Math.min(Math.max(Number(parsed.details?.retry_after_seconds || 4) || 4, 1), 10);
         return `خادم البحث في المكتبة الشاملة مزدحم حاليًا (ضغط مؤقت). انتظر قرابة ${secs} ثوانٍ ثم أعد المحاولة.`;
       }
-      if (parsed.message) return 'تعذّر إتمام الطلب في خادم المكتبة الشاملة حاليًا؛ أعد المحاولة بعد قليل.';
+      if (parsed.message) return 'تعذّر إتمام الطلب حاليًا؛ أعد المحاولة بعد قليل.';
     } catch {}
   }
   return msg;
@@ -710,7 +1256,7 @@ async function readApiJson(res) {
   const raw = await res.text();
   try {
     const parsed = raw ? JSON.parse(raw) : {};
-    if (parsed && typeof parsed.error === 'string') {
+    if (parsed && typeof parsed.error === 'string' && parsed.error !== 'LLM_NOT_CONFIGURED') {
       parsed.error = friendlyErrorMessage(parsed.error);
     }
     return parsed;
@@ -721,15 +1267,22 @@ async function readApiJson(res) {
 
 async function openReader({ book_id, page_id, title = '', author = '', citation = null, initialTab = 'body' }) {
   state.reader.open = true;
+  state.reader.mode = 'shamela';
   state.reader.book_id = book_id;
   state.reader.page_id = page_id;
+  state.reader.lang = 'ar';
+  state.reader.citation = citation;
+  configureReaderTabsForMode('shamela');
+
   els.readerDrawer.hidden = false;
+  els.readerBookTitle.classList.remove('ltr-prose');
   els.readerBookTitle.textContent = title || 'صفحة المصدر';
   els.readerEyebrow.textContent = author ? `مقعد القراءة · ${author}` : 'مقعد القراءة';
   els.readerCitationLine.textContent = citation?.label || `المعرف: ${toArabicDigits(book_id)} / ${toArabicDigits(page_id)}`;
   els.readerExternalLink.href = safeShamelaUrl(citation?.url, book_id, page_id);
   els.readerProse.textContent = '';
   els.readerFootnotes.textContent = '';
+  els.readerLoadingText.textContent = 'يفتح الصفحة من المكتبة الشاملة…';
   els.readerLoading.hidden = false;
   els.btnPrevPage.disabled = true;
   els.btnNextPage.disabled = true;
@@ -776,6 +1329,86 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
   }
 }
 
+async function openAcademicReader(ev, domainId = '') {
+  state.reader.open = true;
+  state.reader.mode = 'external';
+  state.reader.serverId = ev.serverId || '';
+  state.reader.recordId = ev.recordId || '';
+  state.reader.originalTitle = ev.originalTitle || ev.title || '';
+  state.reader.title = ev.title || state.reader.originalTitle;
+  state.reader.author = ev.author || '';
+  state.reader.lang = ev.lang || 'en';
+  state.reader.citation = ev.citation || null;
+  state.reader.originalText = ev.originalText || ev.text || '';
+  state.reader.translatedText = ev._translatedText || '';
+  state.reader.translatedTitle = ev._translatedTitle || '';
+
+  configureReaderTabsForMode('external');
+  els.readerDrawer.hidden = false;
+  els.readerBookTitle.classList.toggle('ltr-prose', state.reader.lang !== 'ar');
+  els.readerBookTitle.textContent = state.reader.title || 'مصدر أكاديمي';
+  els.readerEyebrow.textContent = `${ev.serverNameAr || ev.serverId}${ev.author ? ` · ${ev.author}` : ''}`;
+  els.readerCitationLine.textContent = ev.citation?.label || '';
+  const safeHref = safeAcademicUrl(ev.citation?.url, ev.serverId);
+  els.readerExternalLink.href = safeHref;
+  els.readerExternalLink.hidden = safeHref === '#';
+
+  const isForeign = state.reader.lang !== 'ar';
+  els.readerTranslatedTab.hidden = !isForeign;
+  els.readerParallelTab.hidden = !isForeign;
+  switchReaderTab(isForeign ? 'original' : 'original');
+
+  if (ev.canOpenFull && ev.serverId && ev.recordId) {
+    els.readerLoadingText.textContent = `يجلب السجل الكامل من ${ev.serverNameAr || ev.serverId}…`;
+    els.readerLoading.hidden = false;
+    try {
+      const res = await fetch('/api/open-source', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serverId: ev.serverId, id: ev.recordId }),
+      });
+      const data = await readApiJson(res);
+      if (res.ok && data.originalText) {
+        state.reader.originalText = data.originalText;
+        if (data.title) {
+          state.reader.originalTitle = data.originalTitle || data.title;
+          els.readerBookTitle.textContent = data.title;
+        }
+        if (data.citation?.url) {
+          state.reader.citation = data.citation;
+          const updatedHref = safeAcademicUrl(data.citation.url, ev.serverId);
+          els.readerExternalLink.href = updatedHref;
+          els.readerExternalLink.hidden = updatedHref === '#';
+        }
+        if (state.reader.tab === 'original') {
+          els.readerProse.textContent = state.reader.originalText;
+        } else if (state.reader.tab === 'parallel') {
+          els.readerParallelOrig.textContent = state.reader.originalText;
+        }
+      }
+    } catch {
+      // Keep already-loaded snippet gracefully
+    } finally {
+      els.readerLoading.hidden = true;
+    }
+  }
+
+  if (isForeign && !state.reader.translatedText && domainId) {
+    // Keep lazy translation on tab click so opening raw text stays instant
+  }
+}
+
+// ============================================================
+// Modals helper (clears duplicate error bubbles cleanly)
+// ============================================================
+function openLlmModal() {
+  document.querySelectorAll('.error-note').forEach((el) => {
+    if (/مفتاح|LLM_NOT_CONFIGURED/.test(el.textContent || '')) el.closest('.turn-agent')?.remove();
+  });
+  els.llmModal.hidden = false;
+  els.btnModalClose.focus();
+}
+
 // ============================================================
 // Submitting a Question
 // ============================================================
@@ -804,10 +1437,7 @@ async function fetchResearchJson(url, options, signal) {
 
 function waitForResearchPoll(signal) {
   return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
+    if (signal.aborted) { resolve(); return; }
     const finish = () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', finish);
@@ -896,7 +1526,6 @@ async function handleSubmit(questionText) {
   els.welcomeView.hidden = true;
   els.messagesStream.hidden = false;
 
-  // Render live pending user turn + quiet loading indicator
   const uDiv = document.createElement('div');
   uDiv.className = 'turn-user';
   uDiv.innerHTML = `<div class="user-bubble">${escapeHtml(question)}</div>`;
@@ -930,7 +1559,6 @@ async function handleSubmit(questionText) {
   });
 
   try {
-    // Let the short creation request finish so a late job ID can still be canceled.
     const { response, data } = await fetchResearchJson(RESEARCH_JOBS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -947,8 +1575,7 @@ async function handleSubmit(questionText) {
       els.promptInput.value = questionText;
       resizePromptInput();
       els.welcomeLlmState.textContent = LLM_REQUIRED_MESSAGE;
-      els.llmModal.hidden = false;
-      els.btnModalClose.focus();
+      openLlmModal();
       return;
     }
     if (!response.ok) {
@@ -1001,39 +1628,68 @@ async function handleSubmit(questionText) {
 // ============================================================
 // Boot & Event Wiring
 // ============================================================
-async function initHealthAndCategories() {
+async function initBootData() {
   try {
-    const [hRes, cRes] = await Promise.all([
+    const [hRes, cRes, spRes, srvRes] = await Promise.all([
       fetch('/api/health'),
       fetch('/api/categories'),
+      fetch('/api/specializations'),
+      fetch('/api/servers'),
     ]);
     const health = await hRes.json();
     const catData = await cRes.json();
+    const spData = await spRes.json();
+    const srvData = await srvRes.json();
 
+    state.categories = catData?.categories || [];
+    state.specializations = spData?.specializations || [];
+    state.servers = srvData?.servers || [];
+    state.maxActiveServers = Number(srvData?.maxActiveServers || health?.maxActiveServers || 5);
+    state.serverMap = new Map(state.servers.map((s) => [s.id, s]));
+
+    if (els.welcomeServersMeta) {
+      const avail = health?.availableServersCount ?? state.servers.filter((s) => s.available).length;
+      els.welcomeServersMeta.textContent = `${toArabicDigits(state.specializations.length || 21)} تخصصًا — ${toArabicDigits(avail)} خادمًا متاحًا للقراءة فقط`;
+    }
     if (health?.shamela?.ok) {
-      els.connectionHint.textContent = `متصل بـ ${health.shamela.title || 'الشاملة'} (${health.shamela.version || ''}) · للقراءة فقط`;
+      els.connectionHint.textContent = `متصل بـ ${health.shamela.title || 'الشاملة'} و${toArabicDigits(health.availableServersCount || 0)} خادمًا · للقراءة فقط`;
     } else {
       els.connectionHint.textContent = 'تعذّر الوصول المؤقت إلى خادم الشاملة';
     }
-
     els.welcomeLlmState.textContent = health?.llm?.configured
-      ? `جاهز للبحث الموثّق (${health.llm.provider || 'openai'})`
+      ? `جاهز للبحث الموثّق (${health.llm.provider || 'deepseek'})`
       : LLM_REQUIRED_MESSAGE;
 
-    state.categories = catData?.categories || [];
+    els.categorySelect.innerHTML = '<option value="">جميع الأقسام (٤٠ قسمًا)</option>';
     for (const c of state.categories) {
       const opt = document.createElement('option');
       opt.value = String(c.id);
       opt.textContent = c.name;
       els.categorySelect.appendChild(opt);
     }
+
+    els.specializationSelect.innerHTML = '<option value="">الوضع الافتراضي: المكتبة الشاملة فقط</option>';
+    for (const sp of state.specializations) {
+      const opt = document.createElement('option');
+      opt.value = sp.id;
+      opt.textContent = `${sp.code} — ${sp.nameAr}`;
+      els.specializationSelect.appendChild(opt);
+    }
+    if (state.specialization && state.specializations.some((s) => s.id === state.specialization)) {
+      els.specializationSelect.value = state.specialization;
+    } else {
+      state.specialization = '';
+    }
+
+    renderCustomServersList();
+    renderSavedStacks();
+    switchScopeTab(state.scopeMode);
   } catch {
     els.connectionHint.textContent = 'الوسيط المحلي غير متصل';
   }
 }
 
 function wireEvents() {
-  // Font controls
   els.btnFontDec.addEventListener('click', () => {
     state.readSize = Math.max(16, state.readSize - 1);
     applyPrefs();
@@ -1044,21 +1700,16 @@ function wireEvents() {
     applyPrefs();
     savePrefs();
   });
-
-  // Zen mode
   els.btnZen.addEventListener('click', () => {
     const active = els.appShell.classList.toggle('zen-mode');
     els.btnZen.textContent = active ? 'عادي' : 'تركيز';
   });
-
-  // Theme toggle
   els.btnTheme.addEventListener('click', () => {
     state.theme = state.theme === 'light' ? 'dark' : 'light';
     applyPrefs();
     savePrefs();
   });
 
-  // New chat / Home / Navigation
   const setNavCurrent = (activeBtn) => {
     [els.navHome, els.navExamples].forEach((b) => {
       if (!b) return;
@@ -1099,35 +1750,36 @@ function wireEvents() {
   });
   window.addEventListener('pagehide', cancelActiveResearch);
 
-  // History drawer
   els.btnHistory.addEventListener('click', toggleHistory);
   els.navHistory?.addEventListener('click', toggleHistory);
   els.footerHistory?.addEventListener('click', toggleHistory);
-  els.btnCloseHistory.addEventListener('click', () => {
-    els.historyDrawer.hidden = true;
-  });
+  els.btnCloseHistory.addEventListener('click', () => { els.historyDrawer.hidden = true; });
   els.btnClearHistory.addEventListener('click', () => {
     cancelActiveResearch();
     state.sessions = [];
     state.currentSessionId = null;
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {}
+    try { localStorage.removeItem(STORAGE_KEY); } catch {}
     renderHistory();
     renderCurrentSession();
     showToast('مُسح السجل المحلي');
   });
 
-  // Suggestions
   document.querySelectorAll('.suggestion-row').forEach((btn) => {
     btn.addEventListener('click', () => {
       const q = btn.dataset.prompt || '';
+      const specId = btn.dataset.specialization || '';
+      if (specId && state.specializations.some((s) => s.id === specId)) {
+        state.scopeMode = 'domain';
+        state.specialization = specId;
+        els.specializationSelect.value = specId;
+        savePrefs();
+        switchScopeTab('domain');
+      }
       els.promptInput.value = q;
       handleSubmit(q);
     });
   });
 
-  // Composer auto-resize & Enter submit
   els.promptInput.addEventListener('input', resizePromptInput);
   els.promptInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -1140,7 +1792,7 @@ function wireEvents() {
     handleSubmit(els.promptInput.value);
   });
 
-  // Scope panel
+  // Scope panel & tabs
   els.btnScope.addEventListener('click', () => {
     const open = els.scopePanel.hidden;
     els.scopePanel.hidden = !open;
@@ -1151,12 +1803,53 @@ function wireEvents() {
     els.btnScope.setAttribute('aria-expanded', 'false');
     renderActiveFilters();
   });
+  els.tabBtnDomain.addEventListener('click', () => switchScopeTab('domain'));
+  els.tabBtnCustom.addEventListener('click', () => switchScopeTab('custom'));
+
+  els.specializationSelect.addEventListener('change', () => {
+    state.specialization = els.specializationSelect.value;
+    savePrefs();
+    renderActiveFilters();
+  });
+
+  els.btnSaveStack.addEventListener('click', () => {
+    const name = els.customStackNameInput.value.trim();
+    if (!name) {
+      showToast('اكتب اسمًا للهيكل المخصّص أولًا');
+      els.customStackNameInput.focus();
+      return;
+    }
+    if (!state.customServerIds.length) {
+      showToast('اختر خادمًا واحدًا على الأقل قبل الحفظ');
+      return;
+    }
+    const existing = state.customStacks.find((s) => s.name === name);
+    if (existing) {
+      existing.serverIds = [...state.customServerIds];
+    } else {
+      state.customStacks.unshift({ id: `stk_${Date.now()}`, name, serverIds: [...state.customServerIds] });
+    }
+    state.activeCustomStackName = name;
+    els.customStackNameInput.value = '';
+    savePrefs();
+    renderSavedStacks();
+    renderActiveFilters();
+    showToast(`حُفظ هيكل «${name}» محليًا`);
+  });
+
   els.btnResetScope.addEventListener('click', () => {
+    state.specialization = '';
+    state.customServerIds = [];
+    state.activeCustomStackName = '';
+    els.specializationSelect.value = '';
     els.categorySelect.value = '';
     els.difficultySelect.value = 'auto';
     els.authorInput.value = '';
     els.bookInput.value = '';
+    els.customStackHint.hidden = true;
     setField('body');
+    switchScopeTab('domain');
+    renderCustomServersList();
     renderActiveFilters();
   });
   [els.categorySelect, els.difficultySelect, els.authorInput, els.bookInput].forEach((el) => {
@@ -1169,6 +1862,7 @@ function wireEvents() {
   // Reader drawer
   els.btnCloseReader.addEventListener('click', () => {
     els.readerDrawer.hidden = true;
+    els.readerDrawer.classList.remove('parallel-open');
     state.reader.open = false;
   });
   document.querySelectorAll('.reader-tab').forEach((b) => {
@@ -1183,14 +1877,19 @@ function wireEvents() {
     if (next) openReader({ book_id: state.reader.book_id, page_id: next, title: els.readerBookTitle.textContent });
   });
   els.btnCopyCiteAr.addEventListener('click', () => {
-    copyText(state.reader.citation?.label || `shamela:${state.reader.book_id}:${state.reader.page_id}`, 'نُسخ العزو العربي');
+    const fallback = state.reader.mode === 'shamela'
+      ? `shamela:${state.reader.book_id}:${state.reader.page_id}`
+      : `${state.reader.serverId}:${state.reader.recordId}`;
+    copyText(state.reader.citation?.label || fallback, 'نُسخ العزو');
   });
   els.btnCopyCiteMd.addEventListener('click', () => {
-    const md = state.reader.citation?.markdown || `[${els.readerBookTitle.textContent}](https://shamela.ws/book/${state.reader.book_id}/${state.reader.page_id})`;
-    copyText(md, 'نُسخ العزو بصيغة Markdown');
+    const fallback = state.reader.mode === 'shamela'
+      ? `[${els.readerBookTitle.textContent}](https://shamela.ws/book/${state.reader.book_id}/${state.reader.page_id})`
+      : (state.reader.citation?.label || els.readerBookTitle.textContent);
+    copyText(state.reader.citation?.markdown || fallback, 'نُسخ العزو بصيغة Markdown');
   });
 
-  // LLM Modal
+  // Modals
   const closeLlmModal = () => {
     els.llmModal.hidden = true;
     els.promptInput.focus();
@@ -1200,7 +1899,6 @@ function wireEvents() {
     if (e.target === els.llmModal) closeLlmModal();
   });
 
-  // About Modal
   const openAboutModal = () => {
     if (!els.aboutModal) return;
     els.aboutModal.hidden = false;
@@ -1217,13 +1915,12 @@ function wireEvents() {
     if (e.target === els.aboutModal) closeAboutModal();
   });
 
-  // Keyboard Escape closes panels quietly
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!els.llmModal.hidden) closeLlmModal();
       else if (els.aboutModal && !els.aboutModal.hidden) closeAboutModal();
       else if (!els.scopePanel.hidden) { els.scopePanel.hidden = true; els.btnScope.setAttribute('aria-expanded', 'false'); }
-      else if (!els.readerDrawer.hidden) els.readerDrawer.hidden = true;
+      else if (!els.readerDrawer.hidden) { els.readerDrawer.hidden = true; els.readerDrawer.classList.remove('parallel-open'); }
       else if (!els.historyDrawer.hidden) els.historyDrawer.hidden = true;
     }
   });
@@ -1233,4 +1930,4 @@ loadPrefs();
 loadSessions();
 wireEvents();
 renderActiveFilters();
-initHealthAndCategories();
+initBootData();

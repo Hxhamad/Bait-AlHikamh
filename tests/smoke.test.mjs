@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -135,6 +135,7 @@ before(async () => {
   fixtureDir = await mkdtemp(join(tmpdir(), 'bait-alhikamh-smoke-'));
   await mkdir(join(fixtureDir, 'public'));
   await copyFile(new URL('../server.mjs', import.meta.url), join(fixtureDir, 'server.mjs'));
+  await cp(new URL('../src', import.meta.url), join(fixtureDir, 'src'), { recursive: true });
   await copyFile(new URL('../public/index.html', import.meta.url), join(fixtureDir, 'public', 'index.html'));
 
   upstream = createServer(serveMockUpstream);

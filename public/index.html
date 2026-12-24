@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>بيت الحكمة — البحث الموثّق في المكتبة الشاملة</title>
+    <title>بيت الحكمة — وكيل البحث الأكاديمي العربي الموثّق</title>
     <meta
       name="description"
-      content="بيت الحكمة: بحث بالذكاء الاصطناعي في المكتبة الشاملة عبر خادمها الرسمي (MCP) للقراءة فقط، مع إحالات موثّقة وعرض المتن مفصولًا عن حاشية المحقق."
+      content="بيت الحكمة: وكيل بحث أكاديمي عربي للقراءة فقط عبر المكتبة الشاملة وقواعد البيانات العلمية المفتوحة في ٢١ تخصصًا جامعيًا، مع تحقق حتمي من الإحالات وعرض النص الأصلي مقابل الترجمة."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261229" />
+    <link rel="stylesheet" href="/styles.css?v=20261230" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -78,7 +78,7 @@
             <h2 class="drawer-title">سجل المطالعات</h2>
             <button type="button" class="btn btn-secondary btn-sm" id="btnCloseHistory" aria-label="إغلاق السجل">إغلاق</button>
           </div>
-          <p class="history-note">تُحفظ الجلسات محليًا في متصفحك فقط؛ لا يكتب الخادم شيئًا عن مطالعاتك.</p>
+          <p class="history-note">تُحفظ الجلسات وهياكل الخوادم المخصّصة محليًا في متصفحك فقط؛ لا يكتب الخادم شيئًا عن مطالعاتك.</p>
           <div class="history-list" id="historyList"></div>
           <div class="history-footer">
             <button type="button" class="btn btn-secondary btn-sm history-clear-btn" id="btnClearHistory">مسح السجل المحلي</button>
@@ -91,54 +91,54 @@
             <!-- Landing Hero & Quick Search Grid -->
             <div class="welcome-view" id="welcomeView">
               <section class="hero-section" aria-labelledby="heroHeading">
-                <span class="hero-eyebrow">المكتبة الشاملة · للقراءة فقط</span>
-                <h1 class="welcome-title" id="heroHeading">ابحث في التراث العربي بثقةٍ وهدوء</h1>
+                <span class="hero-eyebrow">بحث أكاديمي عربي موثّق · للقراءة فقط</span>
+                <h1 class="welcome-title" id="heroHeading">ابحث في التراث والعلوم الحديثة بثقةٍ وهدوء</h1>
                 <p class="welcome-subtitle">
-                  اطّلع على النصوص الأصلية من <strong>المكتبة الشاملة</strong> مفصولةً عن حاشية المحقق، مع إحالاتٍ موثّقة بالمجلد والصفحة دون توليد أو تكلّف.
+                  اسأل بالعربية عبر <strong>٢١ تخصصًا جامعيًا</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من المكتبة الشاملة وقواعد البيانات العلمية المفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
                 </p>
                 <div class="hero-cta-row">
                   <button type="button" class="btn btn-primary btn-lg" id="btnHeroCta">ابدأ البحث الآن</button>
                 </div>
                 <div class="welcome-meta" id="welcomeMeta">
-                  <span><code>mcp.shamela.ws</code></span>
-                  <span aria-hidden="true">·</span>
-                  <span id="welcomeLlmState">مربوط بخادم الشاملة الرسمي</span>
+                  <span id="welcomeServersMeta">٢١ تخصصًا — قراءة فقط</span>
+                  <span aria-hidden="true">|</span>
+                  <span id="welcomeLlmState">مربوط بمصادر المعرفة المفتوحة</span>
                 </div>
               </section>
 
               <section class="suggestions-section" id="suggestionsSection" aria-labelledby="suggestionsHeading">
                 <div class="section-head">
                   <h2 class="section-title" id="suggestionsHeading">نماذج للبحث</h2>
-                  <p class="section-desc">اختر مسألةً لتجربة العرض الموثّق وفصل الحاشية</p>
+                  <p class="section-desc">اختر مسألةً لتجربة التخصصات المختلفة ومقابلة المصادر</p>
                 </div>
 
                 <div class="suggestions-list" aria-label="نماذج للبحث">
-                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات">
+                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات" data-specialization="isced-02-sharia">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">القواعد الفقهية</span>
+                      <span class="suggestion-label">الشريعة والدراسات الإسلامية</span>
                     </span>
                     <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
                   </button>
 
-                  <button type="button" class="suggestion-row" data-prompt="وقوع اللام في جواب الشرط">
+                  <button type="button" class="suggestion-row" data-prompt="أثر الميتفورمين على مقاومة الإنسولين" data-specialization="isced-09-medicine">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">النحو والصرف</span>
+                      <span class="suggestion-label">الطب والصيدلة والمختبرات</span>
                     </span>
-                    <span class="suggestion-text">وقوع اللام في جواب الشرط</span>
+                    <span class="suggestion-text">أثر الميتفورمين على مقاومة الإنسولين</span>
                   </button>
 
-                  <button type="button" class="suggestion-row" data-prompt="المشقة تجلب التيسير">
+                  <button type="button" class="suggestion-row" data-prompt="آلية الانتباه الذاتي في المحولات Transformers" data-specialization="isced-06-computing">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">الأصول والقواعد</span>
+                      <span class="suggestion-label">الحوسبة والذكاء الاصطناعي</span>
                     </span>
-                    <span class="suggestion-text">المشقة تجلب التيسير وتطبيقاتها</span>
+                    <span class="suggestion-text">آلية الانتباه الذاتي في المحولات</span>
                   </button>
 
-                  <button type="button" class="suggestion-row" data-prompt="حديث إنما الأعمال بالنيات">
+                  <button type="button" class="suggestion-row" data-prompt="الصكوك الإسلامية والشمول المالي" data-specialization="isced-04-business">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">السنة والتخريج</span>
+                      <span class="suggestion-label">الاقتصاد والتمويل الإسلامي</span>
                     </span>
-                    <span class="suggestion-text">تخريج حديث «إنما الأعمال بالنيات»</span>
+                    <span class="suggestion-text">الصكوك الإسلامية والشمول المالي</span>
                   </button>
                 </div>
               </section>
@@ -146,15 +146,15 @@
               <section class="principles-strip" aria-label="مزايا بيت الحكمة">
                 <div class="principle-item">
                   <h3 class="principle-title">إحالات متحقَّق منها</h3>
-                  <p class="principle-desc">تُطابَق الروابط مع نتائج أدوات الشاملة وتُعرض مع المجلد والصفحة.</p>
+                  <p class="principle-desc">تُطابَق كل إحالة مع قوائم الروابط المعتمدة لكل خادم وسجلات الأدوات المسترجعة.</p>
                 </div>
                 <div class="principle-item">
-                  <h3 class="principle-title">المتن منفصلٌ عن الحاشية</h3>
-                  <p class="principle-desc">افتح مقعد القراءة الجانبي لتصفّح النص الأصلي أو حاشية المحقق باستقلال.</p>
+                  <h3 class="principle-title">الأصل والترجمة جنبًا إلى جنب</h3>
+                  <p class="principle-desc">افتح مقعد القراءة للمتن وحاشية المحقق في الشاملة، أو للترجمة العربية مقابل النص الأصلي.</p>
                 </div>
                 <div class="principle-item">
-                  <h3 class="principle-title">قراءةٌ هادئة وخصوصية محلية</h3>
-                  <p class="principle-desc">خادم قراءة فقط لا يحفظ جلساتك؛ سجلّك يبقى في متصفحك وحدك.</p>
+                  <h3 class="principle-title">تخصصات وهياكل مخصّصة</h3>
+                  <p class="principle-desc">اختر من ٢١ تخصصًا جامعيًا أو احفظ هيكل خوادمك المستقل محليًا في متصفحك.</p>
                 </div>
               </section>
             </div>
@@ -167,7 +167,7 @@
               <div class="footer-brand">
                 <span class="footer-title">بيت الحكمة</span>
                 <span aria-hidden="true">·</span>
-                <span id="connectionHint">المكتبة الشاملة · للقراءة فقط</span>
+                <span id="connectionHint">للقراءة فقط · خوادم موثّقة</span>
               </div>
               <div class="footer-links">
                 <button type="button" class="footer-link" id="footerAbout">عن بيت الحكمة</button>
@@ -186,7 +186,7 @@
                 <textarea
                   id="promptInput"
                   rows="1"
-                  placeholder="اكتب مسألتك أو عبارةً للبحث في الشاملة…"
+                  placeholder="اكتب سؤالك الأكاديمي أو عبارتَك للبحث…"
                   aria-label="عبارة البحث أو السؤال"
                   autocomplete="off"
                 ></textarea>
@@ -200,7 +200,7 @@
                       aria-expanded="false"
                       aria-controls="scopePanel"
                     >
-                      <span id="scopeBtnLabel">نطاق البحث</span>
+                      <span id="scopeBtnLabel">المصادر والنطاق</span>
                     </button>
 
                     <button
@@ -224,36 +224,81 @@
                 </div>
               </form>
 
-              <!-- Collapsible Scope Filter Panel -->
+              <!-- Collapsible Scope & Multi-Source Stack Panel -->
               <div class="scope-panel" id="scopePanel" hidden>
-                <div class="scope-grid">
+                <div class="scope-tabs" role="tablist" aria-label="وضع اختيار المصادر">
+                  <button type="button" role="tab" class="scope-tab active" id="tabBtnDomain" data-stab="domain" aria-selected="true">
+                    التخصص الأكاديمي
+                  </button>
+                  <button type="button" role="tab" class="scope-tab" id="tabBtnCustom" data-stab="custom" aria-selected="false">
+                    هيكل خوادم مخصّص
+                  </button>
+                </div>
+
+                <!-- Mode A: 21 ISCED-F Specializations -->
+                <div id="scopeTabDomain" class="scope-pane">
                   <div class="scope-field">
-                    <label for="categorySelect">القسم العلمي (التصنيف الرسمي)</label>
-                    <select id="categorySelect">
-                      <option value="">جميع الأقسام (٤٠ قسمًا)</option>
+                    <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
+                    <select id="specializationSelect">
+                      <option value="">الوضع الافتراضي: المكتبة الشاملة فقط</option>
                     </select>
                   </div>
 
-                  <div class="scope-field">
-                    <label for="difficultySelect">عمق البحث</label>
-                    <select id="difficultySelect">
-                      <option value="auto">تلقائي</option>
-                      <option value="easy">سهل — عبارة مباشرة</option>
-                      <option value="medium">متوسط — زوايا وأقوال متعددة</option>
-                      <option value="hard">عميق — قيود أو وصف غامض</option>
-                    </select>
-                  </div>
+                  <div class="domain-servers-list" id="domainServersSummary" hidden></div>
+                  <p class="domain-coverage-note" id="domainCoverageNote" hidden></p>
 
-                  <div class="scope-field">
-                    <label for="authorInput">مؤلف محدد (اختياري)</label>
-                    <input id="authorInput" type="text" placeholder="مثل: ابن تيمية، السيوطي…" />
-                  </div>
+                  <div class="scope-grid" id="shamelaScopeFields">
+                    <div class="scope-field">
+                      <label for="categorySelect">القسم العلمي في الشاملة (٤٠ قسمًا)</label>
+                      <select id="categorySelect">
+                        <option value="">جميع الأقسام (٤٠ قسمًا)</option>
+                      </select>
+                    </div>
 
-                  <div class="scope-field">
-                    <label for="bookInput">كتاب محدد (اختياري)</label>
-                    <input id="bookInput" type="text" placeholder="مثل: لسان العرب، المغني…" />
+                    <div class="scope-field">
+                      <label for="difficultySelect">عمق البحث</label>
+                      <select id="difficultySelect">
+                        <option value="auto">تلقائي</option>
+                        <option value="easy">سهل — عبارة مباشرة</option>
+                        <option value="medium">متوسط — زوايا وأقوال متعددة</option>
+                        <option value="hard">عميق — قيود أو وصف غامض</option>
+                      </select>
+                    </div>
+
+                    <div class="scope-field">
+                      <label for="authorInput">مؤلف محدد في الشاملة (اختياري)</label>
+                      <input id="authorInput" type="text" placeholder="مثل: ابن تيمية، السيوطي…" />
+                    </div>
+
+                    <div class="scope-field">
+                      <label for="bookInput">كتاب محدد في الشاملة (اختياري)</label>
+                      <input id="bookInput" type="text" placeholder="مثل: لسان العرب، المغني…" />
+                    </div>
                   </div>
                 </div>
+
+                <!-- Mode B: Independent Custom Server Stack -->
+                <div id="scopeTabCustom" class="scope-pane" hidden>
+                  <div class="custom-stack-head">
+                    <span class="custom-stack-desc">اختر أي توليفة مستقلة من الخوادم المفحوصة بغض النظر عن التخصص:</span>
+                    <span class="custom-stack-count" id="customServerCount">٠ / ٥</span>
+                  </div>
+                  <p class="custom-stack-hint" id="customStackHint" hidden></p>
+                  <div class="custom-server-groups" id="customServersList"></div>
+
+                  <div class="saved-stacks-bar">
+                    <input
+                      id="customStackNameInput"
+                      type="text"
+                      maxlength="48"
+                      placeholder="اسم الهيكل (مثل: الفقه الطبي)"
+                      aria-label="اسم هيكل الخوادم المخصّص"
+                    />
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnSaveStack">حفظ الهيكل</button>
+                  </div>
+                  <div class="saved-stacks-list" id="savedStacksList"></div>
+                </div>
+
                 <div class="scope-actions">
                   <button type="button" class="text-btn" id="btnResetScope">مسح القيود</button>
                   <button type="button" class="text-btn primary" id="btnCloseScope">تم</button>
@@ -280,14 +325,23 @@
 
           <div class="reader-toolbar">
             <div class="reader-tabs" role="tablist">
-              <button type="button" role="tab" class="reader-tab active" data-rtab="body" aria-selected="true">
+              <button type="button" role="tab" class="reader-tab active" data-rtab="body" aria-selected="true" id="readerBodyTab">
                 المتن
               </button>
               <button type="button" role="tab" class="reader-tab" data-rtab="footnotes" aria-selected="false" id="readerFootnotesTab">
                 حاشية المحقق
               </button>
+              <button type="button" role="tab" class="reader-tab" data-rtab="translated" aria-selected="false" id="readerTranslatedTab" hidden>
+                الترجمة العربية
+              </button>
+              <button type="button" role="tab" class="reader-tab" data-rtab="original" aria-selected="false" id="readerOriginalTab" hidden>
+                النص الأصلي
+              </button>
+              <button type="button" role="tab" class="reader-tab" data-rtab="parallel" aria-selected="false" id="readerParallelTab" hidden>
+                مقابل
+              </button>
             </div>
-            <div class="reader-nav">
+            <div class="reader-nav" id="readerPageNav">
               <button type="button" class="nav-btn" id="btnPrevPage" disabled>السابقة</button>
               <button type="button" class="nav-btn" id="btnNextPage" disabled>التالية</button>
             </div>
@@ -296,10 +350,21 @@
           <div class="reader-body" id="readerBody">
             <div class="reader-loading" id="readerLoading" hidden>
               <span class="quiet-rule" aria-hidden="true"></span>
-              <span>يفتح الصفحة من المكتبة الشاملة…</span>
+              <span id="readerLoadingText">يفتح الصفحة من المصدر…</span>
             </div>
             <article class="reader-prose" id="readerProse"></article>
             <article class="reader-prose reader-footnotes" id="readerFootnotes" hidden></article>
+            <article class="reader-prose" id="readerTranslated" hidden></article>
+            <div class="reader-parallel" id="readerParallel" hidden>
+              <section class="reader-parallel-col">
+                <h3 class="reader-parallel-head">الترجمة العربية</h3>
+                <div class="reader-prose" id="readerParallelAr"></div>
+              </section>
+              <section class="reader-parallel-col">
+                <h3 class="reader-parallel-head">النص الأصلي</h3>
+                <div class="reader-prose ltr-prose" id="readerParallelOrig"></div>
+              </section>
+            </div>
           </div>
 
           <div class="reader-footer">
@@ -308,7 +373,7 @@
               <button type="button" class="btn btn-secondary btn-sm" id="btnCopyCiteMd">Markdown</button>
             </div>
             <a class="reader-external-link" id="readerExternalLink" href="#" target="_blank" rel="noopener noreferrer">
-              فتح في shamela.ws
+              فتح رابط المصدر
             </a>
           </div>
         </aside>
@@ -317,14 +382,15 @@
       <!-- LLM Notice Modal -->
       <div class="modal-backdrop" id="llmModal" hidden>
         <div class="modal-card" role="dialog" aria-labelledby="llmModalTitle" aria-modal="true">
-          <h2 class="modal-title" id="llmModalTitle">تفعيل البحث الموثّق</h2>
-          <p class="modal-text">
-            لم يُضبط مفتاح <code>DEEPSEEK_API_KEY</code> على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم:
+          <h2 class="modal-title" id="llmModalTitle">تفعيل البحث والترجمة الموثّقة</h2>
+          <p class="modal-text" id="llmModalIntro">
+            لم يُضبط مفتاح <code>DEEPSEEK_API_KEY</code> على الخادم بعد. يمكنك إضافته داخل ملف <code>.env</code> على الخادم لتفعيل البحث الأكاديمي والترجمة:
           </p>
           <ul class="modal-list">
             <li><code>LLM_PROVIDER=deepseek</code> (الافتراضي: <code>https://api.deepseek.com</code>)</li>
             <li><code>DEEPSEEK_API_KEY=***</code> (يُحفظ في الخادم فقط ولا يُرسل للمتصفح أبدًا)</li>
             <li><code>LLM_MODEL=deepseek-flash</code> أو <code>deepseek-v4-pro</code></li>
+            <li>لترجمة بنموذج منفصل: <code>TRANSLATION_PROVIDER</code> و<code>TRANSLATION_MODEL</code> و<code>TRANSLATION_API_KEY</code></li>
           </ul>
           <div class="modal-actions">
             <button type="button" class="btn btn-primary btn-sm" id="btnModalClose">حسنًا</button>
@@ -337,12 +403,12 @@
         <div class="modal-card" role="dialog" aria-labelledby="aboutModalTitle" aria-modal="true">
           <h2 class="modal-title" id="aboutModalTitle">عن بيت الحكمة</h2>
           <p class="modal-text">
-            <strong>بيت الحكمة</strong> مساحة قراءة وبحث عربية هادئة متصلة بخادم <strong>المكتبة الشاملة</strong> الرسمي (<code>mcp.shamela.ws</code>) بوضع القراءة فقط.
+            <strong>بيت الحكمة</strong> وكيل بحث أكاديمي عربي يعمل بوضع <strong>القراءة فقط</strong> عبر المكتبة الشاملة (<code>mcp.shamela.ws</code>) وقواعد البيانات العلمية المفتوحة في ٢١ تخصصًا جامعيًا (ISCED-F).
           </p>
           <ul class="modal-list">
-            <li>يتحقق من مطابقة كل إحالةٍ وعنوان مع نتائج الأدوات المسترجعة من الشاملة.</li>
-            <li>يعرض <strong>المتن</strong> مستقلًا عن <strong>حاشية المحقق</strong> في مقعد القراءة الجانبي.</li>
-            <li>يحفظ سجل مطالعاتك محليًا في متصفحك فقط، ولا يكتب شيئًا على الخادم.</li>
+            <li>يتحقق حتميًا من كل رابط وإحالة مقابل القوائم البيضاء لكل خادم وسجلات الأدوات الفعلية.</li>
+            <li>يفصل <strong>المتن</strong> عن <strong>حاشية المحقق</strong> في الشاملة، ويعرض <strong>الترجمة العربية</strong> مقابل <strong>النص الأصلي</strong> في المصادر الأجنبية.</li>
+            <li>يتيح بناء <strong>هيكل خوادم مخصّص</strong> مستقل عن التخصص وحفظه محليًا في متصفحك فقط.</li>
           </ul>
           <div class="modal-actions">
             <button type="button" class="btn btn-primary btn-sm" id="btnAboutClose">إغلاق</button>
@@ -354,6 +420,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20261229"></script>
+    <script type="module" src="/app.js?v=20261230"></script>
   </body>
 </html>
