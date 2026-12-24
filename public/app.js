@@ -111,6 +111,7 @@ const els = {
   authorInput: $('authorInput'),
   bookInput: $('bookInput'),
   activeFilters: $('activeFilters'),
+  sessionMemoryBadge: $('sessionMemoryBadge'),
   composerDisclaimer: $('composerDisclaimer'),
   readerDrawer: $('readerDrawer'),
   readerEyebrow: $('readerEyebrow'),
@@ -310,14 +311,172 @@ function replaceMarkdownLinksBalanced(str, replacer) {
   return out;
 }
 
+const LATEX_SYMBOL_MAP = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε',
+  zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'θ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', varpi: 'ϖ', rho: 'ρ',
+  varrho: 'ϱ', sigma: 'σ', varsigma: 'ς', tau: 'τ', upsilon: 'υ', phi: 'φ',
+  varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+  Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+  hbar: 'ℏ', odot: '⊙', partial: '∂', nabla: '∇', infty: '∞',
+  pm: '±', mp: '∓', times: '×', cdot: '·', div: '÷',
+  le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
+  approx: '≈', equiv: '≡', sim: '∼', propto: '∝',
+  to: '→', rightarrow: '→', leftarrow: '←', leftrightarrow: '↔',
+  Rightarrow: '⇒', Leftrightarrow: '⇔',
+  sum: '∑', prod: '∏', int: '∫', oint: '∮',
+  in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆',
+  cup: '∪', cap: '∩', forall: '∀', exists: '∃', emptyset: '∅',
+  circ: '°', degree: '°', prime: '′',
+  langle: '⟨', rangle: '⟩', dots: '…', ldots: '…', cdots: '⋯',
+  quad: ' ', qquad: '  ',
+};
+
+function readBalancedBraceGroup(str, openIdx) {
+  if (str[openIdx] !== '{') return null;
+  let depth = 0;
+  for (let i = openIdx; i < str.length; i++) {
+    if (str[i] === '{') depth += 1;
+    else if (str[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return { content: str.slice(openIdx + 1, i), end: i + 1 };
+    }
+  }
+  return null;
+}
+
+function replaceLatexCommandWithArg(str, cmd, formatter) {
+  const token = `\\${cmd}`;
+  let out = '';
+  let i = 0;
+  while (i < str.length) {
+    const idx = str.indexOf(token, i);
+    if (idx === -1) { out += str.slice(i); break; }
+    const afterCmd = idx + token.length;
+    if (/[A-Za-z]/.test(str[afterCmd] || '')) {
+      out += str.slice(i, afterCmd);
+      i = afterCmd;
+      continue;
+    }
+    let j = afterCmd;
+    while (str[j] === ' ') j += 1;
+    const grp = readBalancedBraceGroup(str, j);
+    if (!grp) {
+      out += str.slice(i, afterCmd);
+      i = afterCmd;
+      continue;
+    }
+    out += str.slice(i, idx) + formatter(grp.content);
+    i = grp.end;
+  }
+  return out;
+}
+
+function replaceLatexFrac(str, depth = 0) {
+  if (depth > 2) return str;
+  const token = '\\frac';
+  let out = '';
+  let i = 0;
+  while (i < str.length) {
+    const idx = str.indexOf(token, i);
+    if (idx === -1) { out += str.slice(i); break; }
+    let j = idx + token.length;
+    if (/[A-Za-z]/.test(str[j] || '')) {
+      out += str.slice(i, j);
+      i = j;
+      continue;
+    }
+    while (str[j] === ' ') j += 1;
+    const num = readBalancedBraceGroup(str, j);
+    if (!num) { out += str.slice(i, j); i = j; continue; }
+    let k = num.end;
+    while (str[k] === ' ') k += 1;
+    const den = readBalancedBraceGroup(str, k);
+    if (!den) { out += str.slice(i, num.end); i = num.end; continue; }
+    const numHtml = replaceLatexFrac(num.content, depth + 1);
+    const denHtml = replaceLatexFrac(den.content, depth + 1);
+    out += `${str.slice(i, idx)}<span class="math-frac"><span class="math-num">${numHtml}</span><span class="math-den">${denHtml}</span></span>`;
+    i = den.end;
+  }
+  return out;
+}
+
+function replaceScripts(str, marker, tag) {
+  let out = '';
+  let i = 0;
+  while (i < str.length) {
+    const ch = str[i];
+    if (ch !== marker) { out += ch; i += 1; continue; }
+    const next = str[i + 1];
+    if (next === '{') {
+      const grp = readBalancedBraceGroup(str, i + 1);
+      if (grp) {
+        out += `<${tag}>${grp.content}</${tag}>`;
+        i = grp.end;
+        continue;
+      }
+    } else if (next && /[A-Za-z0-9α-ωΑ-Ωℏ⊙±∓′°+-]/.test(next)) {
+      out += `<${tag}>${next}</${tag}>`;
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function formatLatexMathToSafeHtml(escapedLatex) {
+  let s = String(escapedLatex || '').trim();
+  s = s.replace(/\\(?:left|right)\b/g, '');
+  s = s.replace(/\\(?:,|;|:|!)\s*/g, ' ');
+  s = s.replace(/\{\\rm\s+([^{}]+)\}/g, '$1');
+  for (const wrapper of ['mathrm', 'text', 'textbf', 'mathbf', 'mathcal', 'mathbb', 'operatorname']) {
+    s = replaceLatexCommandWithArg(s, wrapper, (inner) => inner);
+  }
+  s = replaceLatexCommandWithArg(s, 'sqrt', (inner) => `√(${inner})`);
+  s = replaceLatexFrac(s, 0);
+  s = s.replace(/\\([A-Za-z]+)/g, (m, name) => (name in LATEX_SYMBOL_MAP ? LATEX_SYMBOL_MAP[name] : name));
+  s = replaceScripts(s, '^', 'sup');
+  s = replaceScripts(s, '_', 'sub');
+  s = s.replace(/[{}]/g, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+function isLikelyInlineLatex(expr) {
+  const t = String(expr || '').trim();
+  if (!t || t.length > 140) return false;
+  if (/^\s|\s$/.test(expr)) return false;
+  // Exclude plain currency values like $100, $0.35, $1,200
+  if (/^[\d.,\s]+$/.test(t)) return false;
+  return /[A-Za-z\\=^_<>±×·≤≥≠≈→←]/.test(t);
+}
+
 function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
-  const lines = escapeHtml(md || '').split(/\r?\n/);
+  let escapedDoc = escapeHtml(md || '');
+  const mathBlocks = [];
+  const stashMathBlock = (expr) => {
+    const idx = mathBlocks.length;
+    mathBlocks.push(formatLatexMathToSafeHtml(expr));
+    return `\n\x00MATHBLK_${idx}\x00\n`;
+  };
+  escapedDoc = escapedDoc.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => stashMathBlock(expr));
+  escapedDoc = escapedDoc.replace(/\\\[([\s\S]+?)\\\]/g, (_, expr) => stashMathBlock(expr));
+
+  const lines = escapedDoc.split(/\r?\n/);
   const html = [];
   let inList = false;
 
   const inline = (line) => {
+    const tokens = [];
+    const stash = (fragment) => {
+      const idx = tokens.length;
+      tokens.push(fragment);
+      return `\x00TOK_${idx}\x00`;
+    };
     let s = line;
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = replaceMarkdownLinksBalanced(s, (label, rawUrl) => {
       const decodedUrl = rawUrl.replace(/&amp;/g, '&');
       const encodedUrl = encodeUrlParensClient(decodedUrl);
@@ -334,17 +493,26 @@ function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
       const cls = trusted ? 'cite-link' : 'cite-link unverified';
 
       if (shamelaMatch && trusted) {
-        return `<a href="${escapeHtml(decodedUrl)}" class="${cls}" data-book-id="${shamelaMatch[1]}" data-page-id="${shamelaMatch[2]}" title="فتح في مقعد القراءة">${label}</a>`;
+        return stash(`<a href="${escapeHtml(decodedUrl)}" class="${cls}" data-book-id="${shamelaMatch[1]}" data-page-id="${shamelaMatch[2]}" title="فتح في مقعد القراءة">${label}</a>`);
       }
       if (trusted && matchedEvUrl) {
         const ev = evidenceByUrl.get(matchedEvUrl);
-        return `<a href="${escapeHtml(canonicalUrl)}" class="${cls}" data-ext-url="${escapeHtml(matchedEvUrl)}" data-server-id="${escapeHtml(ev.serverId || '')}" title="فتح المصدر في مقعد القراءة">${label}</a>`;
+        return stash(`<a href="${escapeHtml(canonicalUrl)}" class="${cls}" data-ext-url="${escapeHtml(matchedEvUrl)}" data-server-id="${escapeHtml(ev.serverId || '')}" title="فتح المصدر في مقعد القراءة">${label}</a>`);
       }
       if (trusted) {
-        return `<a href="${escapeHtml(canonicalUrl)}" class="${cls}" target="_blank" rel="noopener noreferrer" title="فتح رابط المصدر الموثّق">${label}</a>`;
+        return stash(`<a href="${escapeHtml(canonicalUrl)}" class="${cls}" target="_blank" rel="noopener noreferrer" title="فتح رابط المصدر الموثّق">${label}</a>`);
       }
-      return `<a href="#" class="${cls}" data-blocked="true" title="تحذير: رابط غير مطابق لقائمة المصادر الموثّقة">${label}</a>`;
+      return stash(`<a href="#" class="${cls}" data-blocked="true" title="تحذير: رابط غير مطابق لقائمة المصادر الموثّقة">${label}</a>`);
     });
+    s = s.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+    s = s.replace(/\\\(([^\n]{1,180}?)\\\)/g, (_, expr) => stash(`<span class="math-inline" dir="ltr">${formatLatexMathToSafeHtml(expr)}</span>`));
+    s = s.replace(/(?<![\\$\w])\$(?!\$)([^\n$]{1,140}?)(?<!\$)\$(?!\d)/g, (m, expr) => {
+      if (!isLikelyInlineLatex(expr)) return m;
+      return stash(`<span class="math-inline" dir="ltr">${formatLatexMathToSafeHtml(expr)}</span>`);
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[\s(،؛.])\*([^*\n]+)\*(?=[\s).,،؛:!؟]|$)/g, '$1<em>$2</em>');
+    s = s.replace(/\x00TOK_(\d+)\x00/g, (_, idx) => tokens[Number(idx)] || '');
     return s;
   };
 
@@ -354,9 +522,15 @@ function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
       if (inList) { html.push('</ul>'); inList = false; }
       continue;
     }
-    if (line.startsWith('> ')) {
+    const mbMatch = line.match(/^\x00MATHBLK_(\d+)\x00$/);
+    if (mbMatch) {
       if (inList) { html.push('</ul>'); inList = false; }
-      html.push(`<blockquote>${inline(line.slice(2))}</blockquote>`);
+      html.push(`<div class="math-block" dir="ltr">${mathBlocks[Number(mbMatch[1])] || ''}</div>`);
+      continue;
+    }
+    if (line.startsWith('&gt; ')) {
+      if (inList) { html.push('</ul>'); inList = false; }
+      html.push(`<blockquote>${inline(line.slice(5))}</blockquote>`);
     } else if (/^[-*•]\s+/.test(line) || /^[٠-٩\d]+[).]\s+/.test(line)) {
       if (!inList) { html.push('<ul>'); inList = true; }
       html.push(`<li>${inline(line.replace(/^([-*•]|[٠-٩\d]+[).])\s+/, ''))}</li>`);
@@ -475,8 +649,81 @@ function compactTurnForStorage(turn) {
   };
 }
 
+function stripMarkdownUrlsClient(text) {
+  return String(text || '')
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/|javascript:|data:)[^)\s]*(?:\([^)]*\)[^)\s]*)*\)/gi, '$1')
+    .replace(/https?:\/\/[^\s<>)\]]+/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+function getCurrentSession() {
+  return state.sessions.find((s) => s.id === state.currentSessionId) || null;
+}
+
+function buildConversationMemoryPayload() {
+  const sess = getCurrentSession();
+  if (!sess || !Array.isArray(sess.turns)) {
+    return { history: [], sessionMemory: null };
+  }
+  const baseMemory = sess.memory && typeof sess.memory === 'object' ? sess.memory : null;
+  const startIdx = Number.isInteger(baseMemory?.summarizedUpTo) && baseMemory.summarizedUpTo >= 0
+    ? baseMemory.summarizedUpTo
+    : 0;
+  const validTurns = [];
+  for (let i = startIdx; i < sess.turns.length; i++) {
+    const t = sess.turns[i];
+    if (!t || t.error || t.mode === 'greeting' || !t.question || !(t.answer || t.reply)) continue;
+    const sources = Array.isArray(t.evidenceSources)
+      ? t.evidenceSources.slice(0, 6).map((ev) => ({
+        serverId: String(ev.serverId || '').slice(0, 40),
+        recordId: String(ev.recordId || (ev.book_id && ev.page_id ? `${ev.book_id}:${ev.page_id}` : '')).slice(0, 120),
+        title: String(ev.originalTitle || ev.title || '').slice(0, 140),
+      })).filter((s) => s.serverId || s.recordId || s.title)
+      : [];
+    validTurns.push({
+      turnIndex: i,
+      question: String(t.question).trim().slice(0, 600),
+      answer: stripMarkdownUrlsClient(t.answer || t.reply).slice(0, 1600),
+      sources,
+    });
+  }
+  return {
+    history: validTurns.slice(-8),
+    sessionMemory: baseMemory?.summary
+      ? { summary: String(baseMemory.summary).slice(0, 2000), summarizedUpTo: startIdx }
+      : null,
+  };
+}
+
+function renderSessionMemoryIndicator() {
+  if (!els.sessionMemoryBadge) return;
+  const sess = getCurrentSession();
+  if (!sess || !Array.isArray(sess.turns)) {
+    els.sessionMemoryBadge.hidden = true;
+    els.sessionMemoryBadge.textContent = '';
+    return;
+  }
+  const hasSummary = Boolean(sess.memory?.summary);
+  const startIdx = hasSummary && Number.isInteger(sess.memory?.summarizedUpTo) ? sess.memory.summarizedUpTo : 0;
+  const recentCount = sess.turns.slice(startIdx).filter((t) => t && !t.error && t.mode !== 'greeting' && (t.answer || t.reply)).length;
+  if (!hasSummary && recentCount === 0) {
+    els.sessionMemoryBadge.hidden = true;
+    els.sessionMemoryBadge.textContent = '';
+    return;
+  }
+  els.sessionMemoryBadge.hidden = false;
+  els.sessionMemoryBadge.textContent = hasSummary
+    ? `سياق الجلسة: ملخص + ${toArabicDigits(recentCount)} أدوار`
+    : `سياق الجلسة: ${toArabicDigits(recentCount)} ${recentCount === 1 ? 'دور' : 'أدوار'}`;
+  els.sessionMemoryBadge.title = 'يربط الوكيل سؤالك التالي بسياق هذه الجلسة؛ اضغط بحث جديد لبدء موضوع مستقل';
+}
+
 function saveSessions() {
-  const compacted = state.sessions.slice(0, 30).map(compactTurnForStorage);
+  const compacted = state.sessions.slice(0, 30).map((sess) => ({
+    ...sess,
+    turns: Array.isArray(sess?.turns) ? sess.turns.map(compactTurnForStorage) : [],
+  }));
   let saved = false;
   let trimmed = false;
   for (let limit = compacted.length; limit >= 1; limit -= Math.max(1, Math.floor(limit / 3))) {
@@ -1336,6 +1583,7 @@ function renderCurrentSession() {
     els.welcomeView.hidden = false;
     els.messagesStream.hidden = true;
     els.messagesStream.innerHTML = '';
+    renderSessionMemoryIndicator();
     return;
   }
   els.welcomeView.hidden = true;
@@ -1344,6 +1592,7 @@ function renderCurrentSession() {
   for (const turn of sess.turns) {
     els.messagesStream.appendChild(renderTurnElement(turn));
   }
+  renderSessionMemoryIndicator();
 }
 
 // ============================================================
@@ -1926,11 +2175,19 @@ async function handleSubmit(questionText) {
     els.promptInput.focus();
   });
 
+  const memPayload = buildConversationMemoryPayload();
+  const submittingSessionId = state.currentSessionId;
+
   try {
     const { response, data } = await fetchResearchJson(RESEARCH_JOBS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, options }),
+      body: JSON.stringify({
+        question,
+        options,
+        ...(memPayload.history.length ? { history: memPayload.history } : {}),
+        ...(memPayload.sessionMemory?.summary ? { sessionMemory: memPayload.sessionMemory } : {}),
+      }),
     });
     if (response.status === 202 && typeof data.jobId === 'string' &&
         data.jobId.length === 32 && /^[a-f0-9]{32}$/.test(data.jobId)) {
@@ -1968,8 +2225,13 @@ async function handleSubmit(questionText) {
 
     const finalTurn = { ...result, question, options };
     const agentTurn = renderTurnElement(finalTurn).lastChild;
-    ensureSession(question).turns.push(finalTurn);
+    const sess = ensureSession(question);
+    sess.turns.push(finalTurn);
+    if (result.sessionMemory?.summary && (!submittingSessionId || sess.id === submittingSessionId)) {
+      sess.memory = result.sessionMemory;
+    }
     saveSessions();
+    renderSessionMemoryIndicator();
     pending.replaceWith(agentTurn);
   } catch (err) {
     if (state.activeResearch !== research) return;

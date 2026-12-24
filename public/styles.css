@@ -2061,3 +2061,58 @@ code {
     padding: 12px 14px 0;
   }
 }
+
+/* ============================================================
+   Zero-Dependency Math Formulas & Session Memory Indicator
+   ============================================================ */
+.math-inline {
+  display: inline;
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.96em;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+.math-block {
+  display: block;
+  margin: 14px 0;
+  padding: 10px 14px;
+  direction: ltr;
+  text-align: center;
+  overflow-x: auto;
+  border-top: 1px solid var(--ink-rule);
+  border-bottom: 1px solid var(--ink-rule);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.04em;
+  line-height: 1.9;
+  color: var(--ink);
+}
+
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 0.2em;
+  line-height: 1.15;
+  font-size: 0.88em;
+}
+
+.math-num {
+  padding: 0 0.25em 1px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.math-den {
+  padding: 1px 0.25em 0;
+}
+
+.session-memory-badge {
+  font-size: 0.88rem;
+  color: var(--ink);
+  border-bottom: 1px solid var(--ink-rule);
+  padding: 2px 2px;
+  white-space: nowrap;
+}

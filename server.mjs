@@ -19,6 +19,7 @@ import {
   stripDiacriticsAndSyntax,
 } from './src/core/arabic.mjs';
 import { parseCitationMarkdown, verifyCitationsInText } from './src/core/citations.mjs';
+import { sanitizeMemoryPayload } from './src/core/memory.mjs';
 import { translateAcademicContent } from './src/core/translation.mjs';
 import {
   LEGACY_SPECIALIZATION_ALIASES,
@@ -168,12 +169,14 @@ function sendResearchJob(res, jobId, job) {
   });
 }
 
-async function runResearchJob(job, question, options, apiKey) {
+async function runResearchJob(job, question, options, memory, apiKey) {
   if (job.status !== 'running') return;
   try {
     const result = await runHybridAgent({
       question,
       options,
+      history: memory?.history || [],
+      sessionMemory: memory?.sessionMemory || null,
       signal: job.controller.signal,
       onEvent(evt) {
         if (job.status !== 'running') return;
@@ -414,9 +417,10 @@ const server = http.createServer(async (req, res) => {
       if (!rateLimiter.check(`research-ingress:${clientIp}`, 60)) {
         return sendJson(res, 429, { error: 'تجاوزت الحد المؤقت للطلبات، انتظر قليلًا ثم أعد المحاولة.' });
       }
-      const body = await readJsonBody(req, 24_000);
+      const body = await readJsonBody(req, 48_000);
       const question = typeof body?.question === 'string' ? body.question.trim() : '';
       const safeOptions = sanitizeOptions(body?.options);
+      const memory = sanitizeMemoryPayload(body?.history, body?.sessionMemory);
       if (!question) {
         return sendJson(res, 400, { error: 'الرجاء كتابة سؤال أو عبارة للبحث.' });
       }
@@ -500,7 +504,7 @@ const server = http.createServer(async (req, res) => {
         }, JOB_TIMEOUT_MS).unref();
         researchJobs.set(jobId, job);
         sendJson(res, 202, { jobId, status: job.status, statusMessage: job.statusMessage });
-        setImmediate(() => void runResearchJob(job, question, safeOptions, llm.apiKey));
+        setImmediate(() => void runResearchJob(job, question, safeOptions, memory, llm.apiKey));
         return;
       }
 
@@ -533,6 +537,8 @@ const server = http.createServer(async (req, res) => {
         const result = await runHybridAgent({
           question,
           options: safeOptions,
+          history: memory.history,
+          sessionMemory: memory.sessionMemory,
           onEvent: writeEvent,
           signal: controller.signal,
         });
