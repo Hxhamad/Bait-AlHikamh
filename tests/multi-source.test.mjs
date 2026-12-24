@@ -11,18 +11,29 @@ import { encodeUrlParens, verifyCitationsInText } from '../src/core/citations.mj
 import { getLlmConfig, getServerConfig, getTranslationConfig } from '../src/core/config.mjs';
 import { getSmallTalkReply } from '../src/core/arabic.mjs';
 import { createLruCache } from '../src/core/cache.mjs';
-import { sanitizeErrorText } from '../src/core/http-utils.mjs';
+import { fetchTextWithAllowedHosts, sanitizeErrorText } from '../src/core/http-utils.mjs';
 import { sanitizeMemoryPayload, shouldCompactMemory, trimSummarySafely } from '../src/core/memory.mjs';
 import {
   getSpecializationById,
   ISCED_SPECIALIZATIONS,
   LEGACY_SPECIALIZATION_ALIASES,
 } from '../src/domains/isced.mjs';
-import { doajConnector, openaireConnector } from '../src/servers/academic-backbone.mjs';
+import { runHybridAgent } from '../src/agent/research-agent.mjs';
+import { doajConnector, halConnector, openaireConnector } from '../src/servers/academic-backbone.mjs';
 import { resetConnectorResilience, withConnectorResilience } from '../src/servers/connector-kit.mjs';
-import { europepmcConnector } from '../src/servers/health-connectors.mjs';
+import { coreConnector, openalexConnector } from '../src/servers/fulltext-connectors.mjs';
+import {
+  cleanWorldBankPlainText,
+  extractArxivHtmlFullText,
+  extractGrobidTeiFullText,
+  extractJatsFullText,
+  resolveFullTextByDoi,
+  selectRelevantExcerpt,
+} from '../src/servers/fulltext-kit.mjs';
+import { europepmcConnector, openfdaConnector } from '../src/servers/health-connectors.mjs';
+import { worldbankConnector } from '../src/servers/humanities-social.mjs';
 import { normalizeFindResponse } from '../src/servers/shamela.mjs';
-import { arxivConnector, nvdConnector, pubchemConnector, usgsConnector } from '../src/servers/stem-connectors.mjs';
+import { arxivConnector, nvdConnector, ostiConnector, pubchemConnector, usgsConnector } from '../src/servers/stem-connectors.mjs';
 
 const host = '127.0.0.1';
 const timeoutMs = 10_000;
@@ -193,14 +204,76 @@ async function handleMockRequest(req, res) {
       'application/xml'
     );
   }
+  if (u.pathname === '/europepmc/PMC777777/fullTextXML') {
+    return sendJson(res, { error: 'EBI timeout simulation' }, 502);
+  }
 
-  // 4. openFDA mock returning 429 to verify graceful degradation!
+  // 3b. NCBI PMC efetch & ID Converter mocks
+  if (u.pathname === '/ncbi/efetch.fcgi') {
+    const pmcId = u.searchParams.get('id') || '';
+    if (pmcId === 'PMC777777' || pmcId === 'PMC6405115') {
+      return sendJson(
+        res,
+        `<pmc-articleset><article><front><article-meta><title-group><article-title>Fallback Study ${pmcId}</article-title></title-group><contrib-group><contrib contrib-type="author"><name><surname>Hassan</surname><given-names>Omar</given-names></name></contrib></contrib-group><pub-date><year>2026</year></pub-date><abstract><p>Abstract for ${pmcId} describing clinical trial parameters.</p></abstract></article-meta><journal-meta><journal-title>Open Science Archive</journal-title></journal-meta></front><body><sec><title>Methods</title><p>Double-blind randomized controlled methodology across 240 participants with standardized protocol measurements and longitudinal follow-up over twelve months.</p></sec><sec><title>Results</title><p>Primary outcome improved significantly by 31.2% (p=0.001, 95% CI 22.4-40.0) in the intervention arm compared with control.</p></sec><ref-list><title>References</title><ref id="r1"><mixed-citation>Should be stripped citation 2020.</mixed-citation></ref></ref-list></body></article></pmc-articleset>`,
+        200,
+        'application/xml'
+      );
+    }
+    return sendJson(res, '<pmc-articleset/>', 200, 'application/xml');
+  }
+  if (u.pathname === '/idconv/' || u.pathname === '/idconv') {
+    const ids = (u.searchParams.get('ids') || '').toLowerCase();
+    if (ids === '10.1371/journal.pone.0213507') {
+      return sendJson(res, { records: [{ doi: ids, pmcid: 'PMC6405115' }] });
+    }
+    return sendJson(res, { records: [{}] });
+  }
+
+  // 4. openFDA mock: drug/label set_id returns full label; other searches return 429 for graceful degradation!
+  if (u.pathname === '/openfda/drug/label.json' && (u.searchParams.get('search') || '').includes('set_id')) {
+    return sendJson(res, {
+      results: [{
+        set_id: '0098dec4-f0e5-45d5-8aa4-5d0faf9ab142',
+        effective_time: '20260115',
+        openfda: { brand_name: ['Glucophage'], generic_name: ['Metformin Hydrochloride'], manufacturer_name: ['Example Pharma'] },
+        boxed_warning: ['Lactic acidosis is a rare but serious metabolic complication.'],
+        indications_and_usage: ['Indicated as an adjunct to diet and exercise to improve glycemic control in adults with type 2 diabetes mellitus.'],
+        dosage_and_administration: ['Starting dose is 500 mg orally twice daily with meals.'],
+        contraindications: ['Severe renal impairment (eGFR below 30 mL/min/1.73 m2).'],
+      }],
+    });
+  }
   if (u.pathname.startsWith('/openfda/')) {
     return sendJson(res, { error: { message: 'rate limited' } }, 429, 'application/json', { 'Retry-After': '0' });
   }
 
-  // 5. arXiv Atom XML mock (captures search_query)
+  // 5. arXiv Atom XML & HTML mocks
   if (u.pathname === '/arxiv') {
+    const idList = u.searchParams.get('id_list') || '';
+    if (idList === '2407.20595v1') {
+      return sendJson(res, `<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>http://arxiv.org/abs/2407.20595v1</id>
+            <published>2024-07-29T00:00:00Z</published>
+            <title>LaTeXML Fulltext Demo Paper</title>
+            <summary>Short Atom summary for demo paper.</summary>
+            <author><name>Ada Lovelace</name></author>
+          </entry>
+        </feed>`, 200, 'application/atom+xml');
+    }
+    if (idList === 'math/0601001v1') {
+      return sendJson(res, `<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>http://arxiv.org/abs/math/0601001v1</id>
+            <published>2006-01-10T00:00:00Z</published>
+            <title>Attention Mechanisms Survey</title>
+            <summary>Self-attention scales quadratically with sequence length.</summary>
+            <author><name>Jane Doe</name></author>
+          </entry>
+        </feed>`, 200, 'application/atom+xml');
+    }
     lastArxivSearchQuery = u.searchParams.get('search_query') || '';
     return sendJson(res, `<?xml version="1.0" encoding="UTF-8"?>
       <feed xmlns="http://www.w3.org/2005/Atom">
@@ -212,6 +285,20 @@ async function handleMockRequest(req, res) {
           <author><name>Jane Doe</name></author>
         </entry>
       </feed>`, 200, 'application/atom+xml');
+  }
+  if (u.pathname === '/arxiv-html/2407.20595v1') {
+    const bodyPara = 'This section presents our detailed mathematical derivation and empirical benchmark measurements across multilingual academic corpora, showing consistent accuracy gains without external runtime dependencies. '.repeat(4);
+    return sendJson(res, `<!doctype html><html><head><script>evilScript()</script></head><body>
+      <nav>Skip navigation menu</nav>
+      <article class="ltx_document">
+        <div class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6><p class="ltx_p">Unique abstract sentence for deduplication check.</p></div>
+        <section class="ltx_section"><h2 class="ltx_title">1 Introduction</h2><p class="ltx_p">${bodyPara}</p></section>
+        <section class="ltx_bibliography"><h2 class="ltx_title">References</h2><p class="ltx_p">Bibliography entry must be omitted.</p></section>
+      </article>
+    </body></html>`, 200, 'text/html');
+  }
+  if (u.pathname.startsWith('/arxiv-html/')) {
+    return sendJson(res, 'Not found', 404, 'text/plain');
   }
 
   // 5b. DOAJ mock (returns DOI already prefixed with https://doi.org/)
@@ -231,9 +318,36 @@ async function handleMockRequest(req, res) {
       }],
     });
   }
+  if (u.pathname === '/doaj/articles/doaj-rec-1') {
+    return sendJson(res, {
+      id: 'doaj-rec-1',
+      bibjson: {
+        title: 'DOAJ Cascade Article',
+        abstract: 'Fallback DOAJ abstract text.',
+        year: '2026',
+        journal: { title: 'DOAJ Test Journal', language: ['EN'] },
+        author: [{ name: 'Noor Ahmad' }],
+        identifier: [{ type: 'doi', id: '10.1371/journal.pone.0213507' }],
+      },
+    });
+  }
 
-  // 5c. OpenAIRE v2 mock (ID containing :: without DOI)
+  // 5c. OpenAIRE v2 mock (ID containing :: without DOI, plus id lookup for DOI cascade)
   if (u.pathname === '/openaire/graph/v2/researchProducts') {
+    const reqId = u.searchParams.get('id') || '';
+    if (reqId === 'oa-rec-doi') {
+      return sendJson(res, {
+        header: { numFound: 1 },
+        results: [{
+          id: 'oa-rec-doi',
+          mainTitle: 'OpenAIRE Cascade Article',
+          descriptions: ['OpenAIRE fallback abstract.'],
+          publicationDate: '2026-03-01',
+          authors: [{ fullName: 'Sara Ali' }],
+          pids: [{ scheme: 'doi', value: '10.1371/journal.pone.0213507' }],
+        }],
+      });
+    }
     return sendJson(res, {
       header: { numFound: 1 },
       results: [{
@@ -248,7 +362,36 @@ async function handleMockRequest(req, res) {
     });
   }
 
-  // 5d. USGS mock (ignores page_size and returns 15 rows)
+  // 5c2. HAL & OSTI mocks for DOI cascade
+  if (u.pathname === '/hal/search/' || u.pathname === '/hal/search') {
+    return sendJson(res, {
+      response: {
+        numFound: 1,
+        docs: [{
+          docid: '42',
+          halId_s: 'hal-01234567',
+          title_s: ['HAL Cascade Paper'],
+          authFullName_s: ['Laila Haddad'],
+          abstract_s: ['HAL fallback abstract.'],
+          producedDateY_i: 2026,
+          language_s: ['en'],
+          doiId_s: '10.1371/journal.pone.0213507',
+        }],
+      },
+    });
+  }
+  if (u.pathname === '/osti/12345') {
+    return sendJson(res, {
+      osti_id: '12345',
+      title: 'OSTI Cascade Report',
+      description: 'OSTI fallback abstract.',
+      authors: ['Rami Saleh'],
+      publication_date: '2026-01-01',
+      doi: '10.1371/journal.pone.0213507',
+    });
+  }
+
+  // 5d. USGS mock (ignores page_size and returns 15 rows; single ID supports DOI cascade)
   if (u.pathname === '/usgs' || u.pathname === '/usgs/') {
     const records = Array.from({ length: 15 }, (_, idx) => ({
       indexId: `usgs-${idx + 1}`,
@@ -257,6 +400,15 @@ async function handleMockRequest(req, res) {
       docAbstract: `Report abstract ${idx + 1}`,
     }));
     return sendJson(res, { records });
+  }
+  if (u.pathname === '/usgs/usgs-1') {
+    return sendJson(res, {
+      indexId: 'usgs-1',
+      title: 'USGS Cascade Publication',
+      publicationYear: 2025,
+      docAbstract: 'USGS fallback abstract.',
+      doi: '10.1371/journal.pone.0213507',
+    });
   }
 
   // 5e. PubChem mock returning 404 for unknown compound
@@ -274,14 +426,162 @@ async function handleMockRequest(req, res) {
     }), 200, 'text/plain');
   }
 
-  // 7. World Bank v3 mock (normalizes http:// to https://)
+  // 7. World Bank v3 mock (normalizes http:// to https://, supports txturl & SSRF test IDs)
   if (u.pathname === '/worldbank') {
+    const reqId = u.searchParams.get('id') || '';
+    if (reqId === '99990001') {
+      return sendJson(res, JSON.stringify({
+        total: 1,
+        documents: {
+          D1: {
+            id: '99990001',
+            display_title: 'Redirect SSRF Test Report',
+            url: 'http://documents.worldbank.org/curated/en/99990001',
+            txturl: `${mockUrl}/wb-txt/redirect-evil.txt`,
+            docdt: '2025-05-01',
+            abstracts: { 'cdata!': 'Abstract for redirect SSRF test.' },
+          },
+        },
+      }), 200, 'text/plain');
+    }
+    if (reqId === '99990002') {
+      return sendJson(res, JSON.stringify({
+        total: 1,
+        documents: {
+          D1: {
+            id: '99990002',
+            display_title: 'Blocked Host Test Report',
+            url: 'http://documents.worldbank.org/curated/en/99990002',
+            txturl: 'https://evil.example/leak.txt',
+            docdt: '2025-05-01',
+            abstracts: { 'cdata!': 'Safe abstract fallback when host blocked.' },
+          },
+        },
+      }), 200, 'text/plain');
+    }
     return sendJson(res, JSON.stringify({
       total: 1,
       documents: {
-        D1: { id: '32426766', display_title: 'Islamic Finance and Inclusion', url: 'http://documents.worldbank.org/curated/en/834381601013056532', docdt: '2025-05-01', abstracts: { 'cdata!': 'Report on Sukuk and financial inclusion.' } },
+        D1: {
+          id: '32426766',
+          display_title: 'Islamic Finance and Inclusion',
+          url: 'http://documents.worldbank.org/curated/en/834381601013056532',
+          txturl: `${mockUrl}/wb-txt/32426766.txt`,
+          docdt: '2025-05-01',
+          abstracts: { 'cdata!': 'Report on Sukuk and financial inclusion.' },
+        },
       },
     }), 200, 'text/plain');
+  }
+  if (u.pathname === '/wb-txt/32426766.txt') {
+    const rawWb = '\uFEFF----\nPage 1 of 40\n\nIslamic finance mechanisms including sukuk and murabaha expand financial inclusion across emerging economies by offering asset-backed structures.\f2\n====\nEmpirical findings across twelve countries demonstrate measurable reductions in financing exclusion among small enterprises and rural households.';
+    return sendJson(res, rawWb, 200, 'text/plain');
+  }
+  if (u.pathname === '/wb-txt/redirect-evil.txt') {
+    res.writeHead(302, { Location: 'https://evil.example/ssrf.txt' });
+    res.end();
+    return;
+  }
+
+  // 7b. OpenAlex & GROBID TEI content mocks
+  if (u.pathname === '/openalex/works') {
+    return sendJson(res, {
+      meta: { count: 1 },
+      results: [{
+        id: 'https://openalex.org/W123456',
+        doi: 'https://doi.org/10.9999/oa-test',
+        title: 'OpenAlex Fulltext Demo',
+        publication_year: 2026,
+        language: 'en',
+        authorships: [{ author: { display_name: 'Nadia Karim' } }],
+        primary_location: { source: { display_name: 'OpenAlex Journal' } },
+        open_access: { is_oa: true },
+        abstract_inverted_index: { OpenAlex: [0], abstract: [1], text: [2] },
+        has_content: { grobid_xml: true },
+        content_urls: { grobid_xml: `${mockUrl}/oa-content/W123456.xml` },
+      }],
+    });
+  }
+  const decodedPath = (() => {
+    try { return decodeURIComponent(u.pathname); } catch { return u.pathname; }
+  })();
+  if (u.pathname === '/openalex/works/W123456' || decodedPath.startsWith('/openalex/works/https://doi.org/10.9999/oa-only')) {
+    return sendJson(res, {
+      id: 'https://openalex.org/W123456',
+      doi: 'https://doi.org/10.9999/oa-only',
+      title: 'OpenAlex GROBID Study',
+      publication_year: 2026,
+      language: 'en',
+      authorships: [{ author: { display_name: 'Nadia Karim' } }],
+      primary_location: { source: { display_name: 'OpenAlex Journal' } },
+      open_access: { is_oa: true },
+      abstract_inverted_index: { Fallback: [0], OpenAlex: [1], abstract: [2] },
+      has_content: { grobid_xml: true },
+      content_urls: { grobid_xml: `${mockUrl}/oa-content/W123456.xml` },
+    });
+  }
+  if (decodedPath.startsWith('/openalex/works/https://doi.org/')) {
+    return sendJson(res, { id: 'https://openalex.org/W000', has_content: { grobid_xml: false }, content_urls: {} });
+  }
+  if (u.pathname === '/oa-content/W123456.xml') {
+    return sendJson(res, `<html><body><tei><teiHeader><profileDesc><abstract><p>Legacy TEI abstract summary for OpenAlex study.</p></abstract></profileDesc></teiHeader><text><div><head>Methods</head><p>We analyzed open-access scholarly repositories using structured TEI parsing across fifty institutions to evaluate retrieval completeness and reproducibility.</p></div><div><head>Results</head><p>Full-text recovery reached 74% with clean section headings and accurate metadata preservation across multiple disciplines.</p></div><back><listBibl><biblStruct>Should drop reference</biblStruct></listBibl></back></text></tei></body></html>`, 200, 'application/xml');
+  }
+
+  // 7c. CORE v3 mocks (including restricted placeholder guard)
+  if (u.pathname === '/core/search/works') {
+    const q = u.searchParams.get('q') || '';
+    if (q.includes('10.9999/none')) {
+      return sendJson(res, { totalHits: 0, results: [] });
+    }
+    if (q.includes('10.9999/core-restricted')) {
+      return sendJson(res, {
+        totalHits: 1,
+        results: [{ id: 98766, title: 'Restricted CORE Record', fullText: 'Not available for public API users. Please subscribe for institutional access.' }],
+      });
+    }
+    return sendJson(res, {
+      totalHits: 2,
+      results: [
+        {
+          id: 98765,
+          doi: '10.9999/core-only',
+          title: 'CORE Open Repository Paper',
+          yearPublished: 2026,
+          authors: [{ name: 'Tariq Mansour' }],
+          abstract: 'CORE search abstract text.',
+          fullText: 'This open repository manuscript provides complete full-text empirical evidence on renewable grid integration, microgrid stability, and battery storage economics across arid regions.',
+        },
+        {
+          id: 98766,
+          title: 'Restricted CORE Placeholder Paper',
+          yearPublished: 2025,
+          authors: ['Restricted Author'],
+          abstract: 'Short abstract only.',
+          fullText: 'Not available for public API users. Contact publisher.',
+        },
+      ],
+    });
+  }
+  if (u.pathname === '/core/works/98765') {
+    return sendJson(res, {
+      id: 98765,
+      doi: '10.9999/core-only',
+      title: 'CORE Open Repository Paper',
+      yearPublished: 2026,
+      authors: [{ name: 'Tariq Mansour' }],
+      abstract: 'CORE search abstract text.',
+      fullText: 'This open repository manuscript provides complete full-text empirical evidence on renewable grid integration, microgrid stability, and battery storage economics across arid regions.',
+    });
+  }
+  if (u.pathname === '/core/works/98766') {
+    return sendJson(res, {
+      id: 98766,
+      title: 'Restricted CORE Placeholder Paper',
+      yearPublished: 2025,
+      authors: ['Restricted Author'],
+      abstract: 'Short abstract only.',
+      fullText: 'Not available for public API users.',
+    });
   }
 
   // 8. NVD CVE 2.0 mock (out-of-order + CVSS v2 without explicit baseSeverity)
@@ -651,22 +951,38 @@ test('all 10 Research Hubs match exact IDs/labels and resolve all 21 legacy ISCE
   assert.equal(data.maxActiveServers, 5);
 });
 
-test('server registry exposes 19 keyless available connectors with exactly 7 supporting full open', async () => {
+test('server registry exposes 21 connectors (19 keyless available + 2 optional-key) with 17 supporting full open', async () => {
   const payload = JSON.parse((await request(appNoKeysPort, '/api/servers')).body);
-  assert.equal(payload.servers.length, 19);
-  for (const s of payload.servers) {
+  assert.equal(payload.servers.length, 21);
+  const keyless = payload.servers.filter((s) => !s.needsKey);
+  const optionalKey = payload.servers.filter((s) => s.needsKey);
+  assert.equal(keyless.length, 19);
+  for (const s of keyless) {
     assert.equal(s.available, true, `${s.id} should be available without API keys`);
-    assert.equal(s.needsKey, false, `${s.id} should be keyless`);
+  }
+  assert.deepEqual(optionalKey.map((s) => s.id).sort(), ['core', 'openalex']);
+  for (const s of optionalKey) {
+    assert.equal(s.available, false, `${s.id} should be unavailable without its optional API key`);
   }
   const openIds = payload.servers.filter((s) => s.supportsOpen).map((s) => s.id).sort();
   assert.deepEqual(openIds, [
+    'arxiv',
     'clinicaltrials',
+    'core',
+    'doaj',
     'europepmc',
+    'hal',
     'met_museum',
+    'openaire',
+    'openalex',
+    'openfda',
+    'osti',
     'quran_mcp',
     'shamela',
+    'usgs',
     'wikipedia',
     'wikisource_ar',
+    'worldbank',
   ]);
 });
 
@@ -830,7 +1146,9 @@ test('regressions: OpenAIRE %3A%3A URL, arXiv stopwords/filter/grouping, Europe 
     assert.equal(lastArxivSearchQuery, '(all:role AND all:quantum AND all:gravity) AND (cat:math.* OR cat:physics.* OR cat:gr-qc OR cat:astro-ph.* OR cat:stat.*)');
     assert.equal(arxSearch.items[0].recordId, 'math/0601001v1');
     assert.equal(arxSearch.items[0].citation.url, 'https://arxiv.org/abs/math/0601001v1');
-    assert.equal(arxivConnector.supportsOpen, false);
+    assert.equal(arxSearch.items[0].canOpenFull, true);
+    assert.equal(arxSearch.items[0].contentDepth, 'abstract_only');
+    assert.equal(arxivConnector.supportsOpen, true);
 
     // Europe PMC prefers canonical PMC URL and records MED URL & DOI in alternateUrls
     const epmcSearch = await europepmcConnector.search({ query: 'metformin', limit: 2 });
@@ -1262,8 +1580,10 @@ test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
   assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3'], `styles.css must use strictly #F4EFE3 and #151412, found: ${hexColors.join(', ')}`);
 
-  assert.match(html, /\/styles\.css\?v=20270105/);
-  assert.match(html, /\/app\.js\?v=20270105/);
+  assert.match(html, /\/styles\.css\?v=20270106/);
+  assert.match(html, /\/app\.js\?v=20270106/);
+  assert.match(css, /\.ev-depth-badge\b/);
+  assert.match(js, /function getContentDepthLabel\(/);
 
   // UI generalization, footnote labels, capability-driven filters, and --ui-scale invariants
   assert.match(html, /حاشية المحقق/);
@@ -1287,7 +1607,7 @@ test('capabilities: /api/servers exposes accurate supportedFilters and non-Shame
   const srvRes = await request(appFullPort, '/api/servers');
   assert.equal(srvRes.status, 200);
   const { servers } = JSON.parse(srvRes.body);
-  assert.equal(servers.length, 19);
+  assert.equal(servers.length, 21);
 
   const byId = new Map(servers.map((s) => [s.id, s.supportedFilters]));
   assert.deepEqual([...byId.get('shamela')].sort(), ['author', 'difficulty', 'footnotes', 'shamelaCategories', 'work']);
@@ -1298,7 +1618,7 @@ test('capabilities: /api/servers exposes accurate supportedFilters and non-Shame
       assert.equal(byId.get(id).includes('footnotes'), false, `${id} must not expose footnotes`);
     }
   }
-  for (const id of ['arxiv', 'europepmc', 'openaire', 'doaj', 'eric', 'hal', 'osti', 'worldbank', 'wikisource_ar', 'shamela']) {
+  for (const id of ['arxiv', 'core', 'europepmc', 'openaire', 'openalex', 'doaj', 'eric', 'hal', 'osti', 'worldbank', 'wikisource_ar', 'shamela']) {
     assert.ok(byId.get(id).includes('author') && byId.get(id).includes('work'), `${id} must support author and work`);
   }
   assert.deepEqual([...byId.get('met_museum')].sort(), ['author', 'difficulty']);
@@ -1646,4 +1966,342 @@ test('markdown & memory handles: renderSafeMarkdown renders pipe tables (includi
     evidenceSources,
   }, 6);
   assert.equal(fallbackSelected.length, 4);
+});
+
+async function withTempEnv(overrides, fn) {
+  const saved = {};
+  for (const [k, v] of Object.entries(overrides)) {
+    saved[k] = process.env[k];
+    if (v === undefined || v === null) delete process.env[k];
+    else process.env[k] = String(v);
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test('fulltext-kit: parsers handle JATS, arXiv HTML (deduped abstract), both GROBID TEI shapes, World Bank txt, and selectRelevantExcerpt', () => {
+  // 1. JATS skips <ref-list>
+  const jats = extractJatsFullText('<article><front><article-meta><title-group><article-title>Sample JATS</article-title></title-group><contrib-group><contrib><name><surname>Zayd</surname><given-names>Ali</given-names></name></contrib></contrib-group><pub-date><year>2026</year></pub-date><abstract><p>Short JATS abstract sentence.</p></abstract></article-meta><journal-meta><journal-title>JATS Journal</journal-title></journal-meta></front><body><sec><title>Methods</title><p>We measured insulin sensitivity using standardized hyperinsulinemic clamp procedures.</p></sec><ref-list><title>Refs</title><ref><p>Reference entry that must be dropped.</p></ref></ref-list></body></article>');
+  assert.equal(jats.title, 'Sample JATS');
+  assert.equal(jats.author, 'Ali Zayd');
+  assert.equal(jats.year, '2026');
+  assert.equal(jats.venue, 'JATS Journal');
+  assert.match(jats.text, /We measured insulin sensitivity/);
+  assert.doesNotMatch(jats.text, /Reference entry that must be dropped/);
+
+  // 2. arXiv HTML strips <script>, <nav>, .ltx_bibliography and does not duplicate abstract
+  const html = '<html><head><script>alert(1)</script></head><body><nav>Menu links</nav><article class="ltx_document"><div class="ltx_abstract"><h6>Abstract</h6><p class="ltx_p">Distinct abstract paragraph once only.</p></div><section class="ltx_section"><h2 class="ltx_title">1 Setup</h2><p class="ltx_p">Experimental setup description with enough characters to keep.</p></section><section class="ltx_bibliography"><h2 class="ltx_title">References</h2><p class="ltx_p">Cited ref must be stripped.</p></section></article></body></html>';
+  const arxivText = extractArxivHtmlFullText(html);
+  assert.equal(arxivText.split('Distinct abstract paragraph once only.').length - 1, 1);
+  assert.match(arxivText, /Experimental setup description/);
+  assert.doesNotMatch(arxivText, /alert\(1\)|Menu links|Cited ref must be stripped/);
+
+  // 3. GROBID TEI XML — both standard <TEI><text><body><div> and legacy <html><body><tei><text><div>
+  const teiStd = '<TEI><teiHeader><profileDesc><abstract><p>Standard TEI abstract.</p></abstract></profileDesc></teiHeader><text><body><div><head>Introduction</head><p>Standard TEI body paragraph explaining the scholarly methodology thoroughly.</p></div></body><back><listBibl><biblStruct>Drop std ref</biblStruct></listBibl></back></text></TEI>';
+  const teiLegacy = '<html><body><tei><teiHeader><profileDesc><abstract><p>Legacy TEI abstract.</p></abstract></profileDesc></teiHeader><text><div><head>Results</head><p>Legacy TEI body paragraph describing measured accuracy improvements clearly.</p></div><back><listBibl><biblStruct>Drop legacy ref</biblStruct></listBibl></back></text></tei></body></html>';
+  const parsedStd = extractGrobidTeiFullText(teiStd);
+  const parsedLegacy = extractGrobidTeiFullText(teiLegacy);
+  assert.match(parsedStd, /Standard TEI abstract[\s\S]*Standard TEI body paragraph/);
+  assert.doesNotMatch(parsedStd, /Drop std ref/);
+  assert.match(parsedLegacy, /Legacy TEI abstract[\s\S]*Legacy TEI body paragraph/);
+  assert.doesNotMatch(parsedLegacy, /Drop legacy ref/);
+
+  // 4. World Bank plain text cleaner
+  const cleanedWb = cleanWorldBankPlainText('\uFEFF====\nPage 1 of 12\n\nFirst line\ncontinues smoothly.\f2\n----\nSecond paragraph content.');
+  assert.doesNotMatch(cleanedWb, /\uFEFF|Page 1 of 12|====|----|\f/);
+  assert.match(cleanedWb, /First line continues smoothly\.\n\nSecond paragraph content\./);
+
+  // 5. selectRelevantExcerpt keeps opening abstract and chooses query-matching/high-signal sections within maxChars
+  const filler = 'Background narrative sentence without target keywords. '.repeat(25);
+  const longDoc = [
+    '## Abstract\nOpening abstract sentence that must always survive truncation.',
+    `## Background\n${filler}`,
+    `## Appendix Notes\n${filler}`,
+    '## Results\nQuantum tunneling rate increased by 42.7% under low temperature conditions (p=0.004).',
+  ].join('\n\n');
+  const excerpt = selectRelevantExcerpt(longDoc, 'quantum tunneling rate', 1400);
+  assert.ok(excerpt.length <= 1400);
+  assert.match(excerpt, /Opening abstract sentence/);
+  assert.match(excerpt, /Quantum tunneling rate increased by 42\.7%/);
+});
+
+test('fulltext Step 1: arXiv HTML open + 404 fallback, Europe PMC NCBI fallback, World Bank txt + SSRF checks, openFDA label', async () => {
+  resetConnectorResilience();
+  await withTempEnv({
+    ARXIV_API_URL: `${mockUrl}/arxiv`,
+    ARXIV_HTML_URL: `${mockUrl}/arxiv-html`,
+    EUROPEPMC_API_URL: `${mockUrl}/europepmc`,
+    NCBI_EUTILS_API_URL: `${mockUrl}/ncbi`,
+    WORLDBANK_API_URL: `${mockUrl}/worldbank`,
+    WORLDBANK_TXT_URL: `${mockUrl}/wb-txt`,
+    OPENFDA_API_URL: `${mockUrl}/openfda`,
+  }, async () => {
+    // arXiv full HTML
+    const { record: arxFull } = await arxivConnector.open({ id: '2407.20595v1' });
+    assert.equal(arxFull.contentDepth, 'full_text');
+    assert.equal(arxFull.fullTextSource, 'arxiv_html');
+    assert.equal(arxFull.originalText.split('Unique abstract sentence for deduplication check.').length - 1, 1);
+    assert.doesNotMatch(arxFull.originalText, /Bibliography entry must be omitted|evilScript/);
+
+    // arXiv 404 HTML -> fallback to Atom summary
+    const { record: arxAbs } = await arxivConnector.open({ id: 'math/0601001v1' });
+    assert.equal(arxAbs.contentDepth, 'abstract_only');
+    assert.equal(arxAbs.fullTextSource, undefined);
+    assert.match(arxAbs.originalText, /Self-attention scales quadratically/);
+
+    // Europe PMC primary EBI JATS
+    const { record: epmcPrimary } = await europepmcConnector.open({ id: 'PMC999999' });
+    assert.equal(epmcPrimary.contentDepth, 'full_text');
+    assert.equal(epmcPrimary.fullTextSource, 'europepmc_jats');
+
+    // Europe PMC EBI 502 -> automatic NCBI PMC efetch fallback
+    const { record: epmcFallback } = await europepmcConnector.open({ id: 'PMC777777' });
+    assert.equal(epmcFallback.contentDepth, 'full_text');
+    assert.equal(epmcFallback.fullTextSource, 'pmc_jats');
+    assert.match(epmcFallback.originalText, /Primary outcome improved significantly by 31\.2%/);
+    assert.doesNotMatch(epmcFallback.originalText, /Should be stripped citation/);
+
+    // World Bank txturl full text
+    const { record: wbFull } = await worldbankConnector.open({ id: '32426766' });
+    assert.equal(wbFull.contentDepth, 'full_text');
+    assert.equal(wbFull.fullTextSource, 'worldbank_txt');
+    assert.match(wbFull.originalText, /Islamic finance mechanisms including sukuk/);
+    assert.doesNotMatch(wbFull.originalText, /Page 1 of 40|----|====|\f/);
+
+    // World Bank SSRF redirect rejection
+    await assert.rejects(
+      () => worldbankConnector.open({ id: '99990001' }),
+      (err) => err.code === 'DISALLOWED_REDIRECT' && err.status === 403
+    );
+
+    // World Bank disallowed initial txturl skipped safely without off-host fetch
+    const { record: wbBlocked } = await worldbankConnector.open({ id: '99990002' });
+    assert.equal(wbBlocked.contentDepth, 'abstract_only');
+    assert.match(wbBlocked.originalText, /Safe abstract fallback when host blocked/);
+
+    // Direct SSRF helper check rejecting non-matching initial host
+    await assert.rejects(
+      () => fetchTextWithAllowedHosts('https://evil.example/data.txt', /^https:\/\/documents\.worldbank\.org\//, {}, { label: 'WB' }),
+      (err) => err.code === 'DISALLOWED_HOST' && err.status === 403
+    );
+
+    // openFDA full drug label by set_id
+    const { record: fdaLabel } = await openfdaConnector.open({ id: '0098dec4-f0e5-45d5-8aa4-5d0faf9ab142' });
+    assert.equal(fdaLabel.contentDepth, 'full_text');
+    assert.equal(fdaLabel.fullTextSource, 'openfda_label');
+    assert.match(fdaLabel.originalText, /## Boxed Warning[\s\S]*Lactic acidosis/);
+    assert.match(fdaLabel.originalText, /## Dosage and Administration[\s\S]*500 mg orally twice daily/);
+  });
+});
+
+test('fulltext Step 1+2: DOI cascade (PMC, OpenAlex TEI, CORE, miss) & 5 connector open() methods incl. bare DOI', async () => {
+  resetConnectorResilience();
+  await withTempEnv({
+    PMC_IDCONV_API_URL: `${mockUrl}/idconv`,
+    NCBI_EUTILS_API_URL: `${mockUrl}/ncbi`,
+    OPENALEX_API_URL: `${mockUrl}/openalex`,
+    OPENALEX_CONTENT_URL: `${mockUrl}/oa-content`,
+    OPENALEX_API_KEY: 'offline-oa-test-key',
+    CORE_API_URL: `${mockUrl}/core`,
+    CORE_API_KEY: 'offline-core-test-key',
+    DOAJ_API_URL: `${mockUrl}/doaj`,
+    OPENAIRE_API_URL: `${mockUrl}/openaire`,
+    HAL_API_URL: `${mockUrl}/hal`,
+    OSTI_API_URL: `${mockUrl}/osti`,
+    USGS_API_URL: `${mockUrl}/usgs`,
+  }, async () => {
+    const cache = createLruCache(40);
+    // 1. Keyless PMC JATS path
+    const pmcHit = await resolveFullTextByDoi('10.1371/journal.pone.0213507', { cache });
+    assert.equal(pmcHit.found, true);
+    assert.equal(pmcHit.fullTextSource, 'pmc_jats');
+
+    // 2. OpenAlex GROBID TEI (legacy shape) path
+    const oaHit = await resolveFullTextByDoi('10.9999/oa-only', { cache });
+    assert.equal(oaHit.found, true);
+    assert.equal(oaHit.fullTextSource, 'openalex_tei');
+    assert.match(oaHit.text, /Full-text recovery reached 74%/);
+
+    // 3. CORE fullText path
+    const coreHit = await resolveFullTextByDoi('10.9999/core-only', { cache });
+    assert.equal(coreHit.found, true);
+    assert.equal(coreHit.fullTextSource, 'core_fulltext');
+    assert.match(coreHit.text, /renewable grid integration/);
+
+    // 4. CORE restricted placeholder must NOT be accepted as full text
+    const coreRestricted = await resolveFullTextByDoi('10.9999/core-restricted', { cache });
+    assert.equal(coreRestricted.found, false);
+
+    // 5. Complete miss returns found: false
+    const miss = await resolveFullTextByDoi('10.9999/none', { cache });
+    assert.equal(miss.found, false);
+
+    // 6. All 5 DOI-cascade connectors open native IDs, doi: prefix, and bare DOIs
+    const [doajRec, openaireRec, halRec, ostiRec, usgsRec] = await Promise.all([
+      doajConnector.open({ id: 'doaj-rec-1', cache }).then((r) => r.record),
+      openaireConnector.open({ id: 'oa-rec-doi', cache }).then((r) => r.record),
+      halConnector.open({ id: 'hal-01234567', cache }).then((r) => r.record),
+      ostiConnector.open({ id: '12345', cache }).then((r) => r.record),
+      usgsConnector.open({ id: 'usgs-1', cache }).then((r) => r.record),
+    ]);
+    for (const rec of [doajRec, openaireRec, halRec, ostiRec, usgsRec]) {
+      assert.equal(rec.contentDepth, 'full_text', `${rec.serverId} should resolve full text via DOI`);
+      assert.equal(rec.fullTextSource, 'pmc_jats');
+    }
+
+    const { record: bareDoaj } = await doajConnector.open({ id: '10.1371/journal.pone.0213507', cache });
+    assert.equal(bareDoaj.contentDepth, 'full_text');
+    const { record: prefixOsti } = await ostiConnector.open({ id: 'doi:10.1371/journal.pone.0213507', cache });
+    assert.equal(prefixOsti.contentDepth, 'full_text');
+  });
+});
+
+test('fulltext Step 2: openalex & core are gated when keys unset, work with keys set, guard CORE placeholder, and redact secrets', async () => {
+  resetConnectorResilience();
+  // HTTP-level gating when keys are unset on appNoKeysPort
+  for (const id of ['openalex', 'core']) {
+    const res = await request(appNoKeysPort, '/api/research/jobs', {
+      body: { question: 'اختبار', options: { serverIds: [id] } },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(res.body).error, 'SERVER_UNAVAILABLE');
+  }
+
+  await withTempEnv({
+    OPENALEX_API_URL: `${mockUrl}/openalex`,
+    OPENALEX_CONTENT_URL: `${mockUrl}/oa-content`,
+    OPENALEX_API_KEY: 'oa-super-secret-xyz',
+    CORE_API_URL: `${mockUrl}/core`,
+    CORE_API_KEY: 'core-super-secret-xyz',
+  }, async () => {
+    const cache = createLruCache(40);
+    const oaSearch = await openalexConnector.search({ query: 'repositories', limit: 2, cache });
+    assert.equal(oaSearch.items.length, 1);
+    assert.equal(oaSearch.items[0].contentDepth, 'abstract_only');
+    assert.equal(oaSearch.items[0].canOpenFull, true);
+    assert.match(oaSearch.items[0].originalText, /OpenAlex abstract text/);
+
+    const { record: oaOpen } = await openalexConnector.open({ id: 'W123456', cache });
+    assert.equal(oaOpen.contentDepth, 'full_text');
+    assert.equal(oaOpen.fullTextSource, 'openalex_tei');
+
+    const coreSearch = await coreConnector.search({ query: 'microgrid', limit: 2, cache });
+    assert.equal(coreSearch.items.length, 2);
+    assert.equal(coreSearch.items[0].identifiers.hasCachedFullText, true);
+    assert.equal(coreSearch.items[1].identifiers.hasCachedFullText, false);
+
+    const { record: coreOpenOk } = await coreConnector.open({ id: '98765', cache });
+    assert.equal(coreOpenOk.contentDepth, 'full_text');
+    assert.equal(coreOpenOk.fullTextSource, 'core_fulltext');
+
+    const { record: coreOpenRestricted } = await coreConnector.open({ id: '98766', cache });
+    assert.equal(coreOpenRestricted.contentDepth, 'abstract_only');
+    assert.doesNotMatch(coreOpenRestricted.originalText, /Not available for public API users/i);
+
+    // Verify API key redaction in errors
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith(`${mockUrl}/openalex/`)) {
+        return new Response('Upstream failed with oa-super-secret-xyz', { status: 500 });
+      }
+      if (String(url).startsWith(`${mockUrl}/core/`)) {
+        return new Response('Bearer core-super-secret-xyz rejected', { status: 401 });
+      }
+      return origFetch(url, init);
+    };
+    try {
+      await assert.rejects(
+        () => openalexConnector.search({ query: 'leak-check', limit: 1 }),
+        (err) => !String(err.message).includes('oa-super-secret-xyz') && !String(err.detail || '').includes('oa-super-secret-xyz')
+      );
+      await assert.rejects(
+        () => coreConnector.search({ query: 'leak-check', limit: 1 }),
+        (err) => !String(err.message).includes('core-super-secret-xyz') && !String(err.detail || '').includes('core-super-secret-xyz')
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+test('single-round Gemini auto-open opens up to 3 top openable hits (max 1 per server) and promotes contentDepth', async () => {
+  resetConnectorResilience();
+  const origFetch = globalThis.fetch;
+  let capturedGeminiPrompt = '';
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith('https://generativelanguage.googleapis.com/')) {
+      const payload = JSON.parse(init?.body || '{}');
+      capturedGeminiPrompt = payload?.contents?.[0]?.parts?.[0]?.text || '';
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{ text: 'تقرير موحّد يستند إلى النصوص الكاملة [Metformin](https://europepmc.org/article/PMC/PMC999999).' }],
+          },
+        }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u === `${mockUrl}/arxiv-html/math/0601001v1`) {
+      const para = 'Full arXiv HTML body text inside single-round auto-open verifying section extraction and context promotion across research providers. '.repeat(5);
+      return new Response(`<html><body><article class="ltx_document"><div class="ltx_abstract"><p class="ltx_p">Auto-open arXiv abstract.</p></div><section class="ltx_section"><h2 class="ltx_title">1 Method</h2><p class="ltx_p">${para}</p></section></article></body></html>`, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return origFetch(url, init);
+  };
+
+  try {
+    await withTempEnv({
+      LLM_PROVIDER: 'gemini',
+      GEMINI_API_KEY: 'offline-gemini-test-key',
+      LLM_MODEL: 'gemini-2.5-flash',
+      ARXIV_API_URL: `${mockUrl}/arxiv`,
+      ARXIV_HTML_URL: `${mockUrl}/arxiv-html`,
+      WORLDBANK_API_URL: `${mockUrl}/worldbank`,
+      WORLDBANK_TXT_URL: `${mockUrl}/wb-txt`,
+      EUROPEPMC_API_URL: `${mockUrl}/europepmc`,
+      NVD_API_URL: `${mockUrl}/nvd`,
+    }, async () => {
+      const result = await runHybridAgent({
+        question: 'metformin finance attention',
+        options: { serverIds: ['arxiv', 'worldbank', 'europepmc', 'nvd'] },
+      });
+      const openEntries = result.toolTrail.filter((t) => t.name === 'academic_open');
+      assert.equal(openEntries.length, 3);
+      assert.deepEqual(openEntries.map((t) => t.server).sort(), ['arxiv', 'europepmc', 'worldbank']);
+      assert.ok(openEntries.every((t) => t.ok === true));
+
+      for (const srv of ['arxiv', 'europepmc', 'worldbank']) {
+        const ev = result.evidenceSources.find((e) => e.serverId === srv);
+        assert.equal(ev?.contentDepth, 'full_text', `${srv} should be promoted to full_text`);
+      }
+      const nvdEv = result.evidenceSources.find((e) => e.serverId === 'nvd');
+      assert.equal(nvdEv?.contentDepth, 'structured_record');
+
+      assert.match(capturedGeminiPrompt, /Full arXiv HTML body text/);
+      assert.match(capturedGeminiPrompt, /Randomized cohort n=120/);
+      assert.match(capturedGeminiPrompt, /Islamic finance mechanisms including sukuk/);
+      assert.equal(result.verification.allVerified, true);
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('UI helper: getContentDepthLabel maps all depths and returns empty string for legacy sessions', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const startIdx = js.indexOf('function getContentDepthLabel(depth)');
+  const endIdx = js.indexOf('function createEvidenceCard(');
+  assert.ok(startIdx > 0 && endIdx > startIdx);
+  const { getContentDepthLabel } = runInNewContext(`${js.slice(startIdx, endIdx)}\n({ getContentDepthLabel })`, {});
+  assert.equal(getContentDepthLabel('full_text'), 'نص كامل');
+  assert.equal(getContentDepthLabel('abstract_only'), 'ملخص فقط');
+  assert.equal(getContentDepthLabel('structured_record'), 'سجل موثّق');
+  assert.equal(getContentDepthLabel('metadata_only'), 'بيانات وصفية');
+  assert.equal(getContentDepthLabel(undefined), '');
+  assert.equal(getContentDepthLabel(''), '');
 });

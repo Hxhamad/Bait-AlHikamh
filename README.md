@@ -1,24 +1,26 @@
 # بيت الحكمة — Bait Al-Hikamh
 
-وكيل بحث أكاديمي عربي موثّق بالذكاء الاصطناعي لطلبة الجامعات العربية عبر **١٠ محاور بحثية أكاديمية (ISCED-F)** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يجمع **«بيت الحكمة»** بين **المكتبة الشاملة** (`mcp.shamela.ws`) و**١٨ خادمًا أكاديميًا ومفتوحًا إضافيًا** بوضع **القراءة فقط** عبر وسيط محلي على نفس النطاق (Same-Origin Proxy)، مع تحقق حتمي من الإحالات ومقابلة **الترجمة العربية** بـ **النص الأصلي**.
+وكيل بحث أكاديمي عربي موثّق بالذكاء الاصطناعي لطلبة الجامعات العربية عبر **١٠ محاور بحثية أكاديمية (ISCED-F)** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يجمع **«بيت الحكمة»** بين **المكتبة الشاملة** (`mcp.shamela.ws`) و**١٨ خادمًا أكاديميًا ومفتوحًا تعمل بلا مفاتيح**، بالإضافة إلى **خادمَي نص كامل اختياريَّين** (`openalex` و`core`) بوضع **القراءة فقط** عبر وسيط محلي على نفس النطاق (Same-Origin Proxy)، مع استرجاع النصوص الكاملة مفتوحة الوصول وتحقق حتمي من الإحالات ومقابلة **الترجمة العربية** بـ **النص الأصلي**.
 
-> Bait Al-Hikamh is a zero-dependency Arabic academic research agent covering 10 unified ISCED-F research hubs (with full legacy ID aliases) and 19 keyless read-only MCP/REST connectors, strict per-connector citation verification, customizable server stacks, and on-demand domain-aware academic translation.
+> Bait Al-Hikamh is a zero-dependency Arabic academic research agent covering 10 unified ISCED-F research hubs (with full legacy ID aliases) and 21 registered read-only MCP/REST connectors (19 keyless always-available + 2 optional-key OA full-text aggregators), OA full-text retrieval with SSRF-safe host allowlisting, strict per-connector citation verification, customizable server stacks, and on-demand domain-aware academic translation.
 
 ## المزايا الرئيسية
 
 1. **١٠ محاور بحثية أكاديمية (ISCED-F) + هيكل خوادم مخصّص مستقل**
    - اختيار أي محور من المحاور الـ 10 يفعّل تلقائيًا حزمة خوادمه الافتراضية وتنبيهه المنهجي (عدم الفتوى للشريعة، عدم التشخيص للطب، عدم الاستشارة القانونية للقانون)، مع حفظ التوافق الكامل مع معرّفات `isced-*` السابقة.
    - وضع **«هيكل خوادم مخصّص»** مستقل تمامًا يتيح اختيار حتى **٥ خوادم** متاحة في الاستعلام الواحد، وحفظ/تحميل/حذف الهياكل المسمّاة محليًا في متصفحك (`localStorage`).
-2. **١٩ خادم معرفة موحّدًا (جميعها تعمل فورًا بلا مفاتيح)**
+2. **٢١ خادم معرفة موحّدًا (١٩ بلا مفاتيح + خادما نص كامل اختياريان)**
    - **MCP (قراءة فقط):** `shamela` (`mcp.shamela.ws`)، `quran_mcp` (`quran.ai/mcp` محصور في ٤ أدوات قراءة فقط).
    - **العمود الفقري الأكاديمي:** `doaj` (يشمل مجلات عربية مفتوحة)، `openaire` v2 (سريع ويدعم الملخصات العربية)، `hal`، `wikipedia` (`ar`/`en`)، `wikisource_ar`.
-   - **العلوم والهندسة والطاقة والأرض:** `arxiv`، `nvd` (CVE 2.0 مرتّب بالأحدث)، `osti`، `pubchem`، `gbif`، `usgs`.
-   - **الطب والصحة العامة:** `europepmc` (يغطي MEDLINE والنص الكامل XML للوصول المفتوح مع استخلاص المؤلف والسنة)، `clinicaltrials` v2، `openfda` (بحث محصور النطاق).
-   - **التربية والاقتصاد والفنون:** `eric`، `worldbank` v3، `met_museum` v1.1.
+   - **العلوم والهندسة والطاقة والأرض:** `arxiv` (مع فتح HTML الرسمي `arxiv.org/html`)، `nvd` (CVE 2.0 مرتّب بالأحدث)، `osti`، `pubchem`، `gbif`، `usgs`.
+   - **الطب والصحة العامة:** `europepmc` (يغطي MEDLINE والنص الكامل JATS XML مع احتياط سريع عبر `NCBI PMC efetch`)، `clinicaltrials` v2، `openfda` (بحث محصور النطاق مع فتح نشرات الأدوية الكاملة عبر `set_id`).
+   - **التربية والاقتصاد والفنون:** `eric`، `worldbank` v3 (مع فتح النصوص الكاملة `txturl` بعد فحص النطاق وإعادة التوجيه)، `met_museum` v1.1.
+   - **مجمّعات النص الكامل الاختيارية (`needsKey: true`):** `openalex` (GROBID TEI XML عبر `OPENALEX_API_KEY` المجاني) و`core` (مستودع الأبحاث الكاملة عبر `CORE_API_KEY`). تُفعّل اختياريًا في الخانة الخامسة للمحاور ذات الصلة وتُعطَّل تلقائيًا بلا أخطاء عند غياب المفتاح.
+   - **سلسلة DOI لاسترجاع النص الكامل:** تدعم `doaj` و`openaire` و`hal` و`osti` و`usgs` فتح النص الكامل عبر سلسلة `DOI → NCBI PMC JATS → OpenAlex TEI (اختياري) → CORE (اختياري)` مع تدهور سلس إلى الملخص.
    - طالع [docs/ARCHITECTURE_MULTI_SOURCE.md](docs/ARCHITECTURE_MULTI_SOURCE.md) للخلفية المعمارية وتقارير الفحص.
-3. **الترجمة الأكاديمية ومقعد القراءة الجانبي**
+3. **الترجمة الأكاديمية ومقعد القراءة الجانبي ووسوم عمق المحتوى**
    - إجابات عربية أكاديمية رصينة مع إبقاء المصطلحات المفتاحية بين قوسين وزر **«عرض باللغة الأصلية»**.
-   - حفظ حرفي لـ `originalTitle` و`originalText` و`lang` لكل مصدر أجنبي.
+   - حفظ حرفي لـ `originalTitle` و`originalText` و`lang` و`contentDepth` (`full_text` | `abstract_only` | `structured_record` | `metadata_only`) و`fullTextSource` لكل مصدر، مع شارات طباعية أحادية اللون على البطاقات ومقعد القراءة تتحدّث حيًا عند فتح النص الكامل.
    - في **الشاملة**: فصل تام بين **`المتن`** و**`حاشية المحقق`** مع التنقل بين الصفحات وتحميل بقية الصفحة الطويلة (`body_next_cursor`).
    - في **المصادر الأجنبية**: تبويبات **`الترجمة العربية`** | **`النص الأصلي`** | **`مقابل`** جنبًا إلى جنب.
    - نقطة `POST /api/translate` تدعم تخطي `ar -> ar` فورًا، وترجمة النصوص الطويلة حتى `24,000` حرف عبر تقسيم فقرات، محمية بـ CSRF ومحدّد معدل طلبات وذاكرة LRU وقفل للثوابت العلمية.
@@ -37,34 +39,37 @@
 │   ├── core/
 │   │   ├── config.mjs              # تحميل .env وإعدادات الخادم وLLM والترجمة ومقارنات المفاتيح حسب المزوّد
 │   │   ├── cache.mjs               # ذاكرة LRU ومحدّد معدل الطلبات والسقف اليومي
-│   │   ├── http-utils.mjs          # المهلات الزمنية وsanitizeErrorText وتنظيف XML/HTML
+│   │   ├── http-utils.mjs          # المهلات الزمنية وfetchTextWithAllowedHosts (حماية SSRF) وsanitizeErrorText وتنظيف XML/HTML
 │   │   ├── arabic.mjs              # تطبيع العربية والردود الفورية على التحيات
 │   │   ├── citations.mjs           # بناء العزو ومدقّق الروابط حسب القوائم البيضاء لكل خادم
-│   │   ├── llm.mjs                 # محوّلات DeepSeek / OpenAI-compatible / Gemini / Anthropic مع إعادة محاولة 429/503
+│   │   ├── llm.mjs                 # محوّلات DeepSeek / Meta / OpenAI-compatible / Gemini / Anthropic مع إعادة محاولة 429/503
+│   │   ├── memory.mjs              # الذاكرة البحثية للجلسة وتنقيحها والضغط المتدرّج
 │   │   └── translation.mjs         # الترجمة الأكاديمية بالتجزئة وقفل الثوابت وذاكرة LRU
 │   ├── domains/
 │   │   └── isced.mjs               # المحاور البحثية الـ 10 (ISCED-F) وتوافق معرّفات isced-* القديمة
 │   ├── servers/
-│   │   ├── connector-kit.mjs       # مساعدات مشتركة وSingleflight/Pacing/Retry/CircuitBreaker
+│   │   ├── connector-kit.mjs       # مساعدات مشتركة وSingleflight/Pacing/Retry/CircuitBreaker ووسوم contentDepth
+│   │   ├── fulltext-kit.mjs        # محلّلات JATS وarXiv HTML وGROBID TEI وWorld Bank واختيار المقاطع وسلسلة DOI
+│   │   ├── fulltext-connectors.mjs # موصلات النص الكامل الاختيارية: OpenAlex وCORE
 │   │   ├── shamela.mjs             # موصل المكتبة الشاملة (MCP، 40 قسمًا، تخطيط الاستعلام)
 │   │   ├── quran-mcp.mjs           # موصل القرآن والتفسير (MCP، قراءة فقط)
 │   │   ├── academic-backbone.mjs   # DOAJ, OpenAIRE v2, HAL, Wikipedia, Wikisource AR
 │   │   ├── stem-connectors.mjs     # arXiv, NVD, OSTI, PubChem, GBIF, USGS
 │   │   ├── health-connectors.mjs   # Europe PMC, ClinicalTrials, openFDA
 │   │   ├── humanities-social.mjs   # ERIC, World Bank v3, Met v1.1
-│   │   └── registry.mjs            # السجل الموحّد (19 خادمًا بلا مفتاح)، حد الخوادم (5)، والتوجيه
+│   │   └── registry.mjs            # السجل الموحّد (21 خادمًا: 19 بلا مفتاح + 2 اختياريان)، حد الخوادم (5)، والتوجيه
 │   └── agent/
-│       └── research-agent.mjs      # وكيل البحث متعدّد المصادر والتفكير المرحلي والتدهور السلس
+│       └── research-agent.mjs      # وكيل البحث متعدّد المصادر والفتح التلقائي والاختيار الواعي بالأقسام
 ├── public/
 │   ├── index.html                  # الهيكل العربي RTL وباني الهياكل ومقعد القراءة المقابل
 │   ├── styles.css                  # النظام الثنائي الكتّاني (#F4EFE3 و#151412) بخط Scheherazade New
-│   └── app.js                      # منطق الواجهة والتحقّق العميل وضغط localStorage والترجمة عند الطلب
+│   └── app.js                      # منطق الواجهة وشارات عمق المحتوى والتحقّق العميل والترجمة عند الطلب
 ├── tests/
 │   ├── smoke.test.mjs              # اختبارات الدخان والأمان والمهام غير المتزامنة
-│   └── multi-source.test.mjs       # اختبارات السجل والمحاور والترجمة والمرونة وثوابت الواجهة
+│   └── multi-source.test.mjs       # اختبارات السجل والمحاور والنص الكامل والترجمة والمرونة وثوابت الواجهة
 ├── package.json                    # تعريف المشروع وأوامر التشغيل والاختبار (صفر اعتماديات)
 ├── .env.example                    # قالب متغيرات البيئة (بلا أسرار)
-└── PROJECT_LOG.md                  # سجل العمليات والمراحل الكامل (الأقسام 1–12)
+└── PROJECT_LOG.md                  # سجل العمليات والمراحل الكامل (الأقسام 1–13)
 ```
 
 ## التشغيل المحلي
@@ -90,7 +95,8 @@ npm start
 | `META_API_KEY` (أو `MODEL_API_KEY`) | فارغ | بديل Meta Muse Ember 1.1 عند ضبط `LLM_PROVIDER=meta` (`muse-ember-1.1` عبر `https://api.meta.ai/v1`) |
 | `LLM_REASONING_EFFORT` | تلقائي (`low` للأدوات، `high` للصياغة مع DeepSeek وMeta) | تجاوز جهد التفكير للبحث |
 | `TRANSLATION_PROVIDER` / `TRANSLATION_MODEL` / `TRANSLATION_BASE_URL` / `TRANSLATION_API_KEY` / `TRANSLATION_REASONING_EFFORT` | يرث من `LLM_*` (`none` مع DeepSeek، `minimal` مع Meta) | تخصيص نموذج مستقل للترجمة |
-| `NVD_API_KEY` / `OPENFDA_API_KEY` | فارغ | اختيارية لرفع حدود الاستعلام |
+| `NVD_API_KEY` / `OPENFDA_API_KEY` / `NCBI_API_KEY` | فارغ | اختيارية لرفع حدود الاستعلام (`NCBI_API_KEY` يرفع حد `PMC efetch` لاحتياط النص الكامل) |
+| `OPENALEX_API_KEY` / `CORE_API_KEY` | فارغ | اختيارية لتفعيل موصلَي النص الكامل الإضافيَّين واحتياطيات سلسلة DOI |
 
 ## ضمانات السلامة والخصوصية
 

@@ -1151,7 +1151,7 @@ function renderCustomServersList() {
 
       const textWrap = document.createElement('span');
       const statusText = disabled
-        ? 'غير مفعّل حاليًا'
+        ? (srv.needsKey ? 'يتطلب مفتاحًا اختياريًا على الخادم' : 'غير مفعّل حاليًا')
         : (srv.transport === 'mcp' ? 'مباشر · قراءة فقط' : 'مصدر أكاديمي مفتوح');
       textWrap.innerHTML = `<strong>${escapeHtml(srv.nameAr)}</strong><span class="custom-server-meta">${escapeHtml(statusText)}</span>`;
       label.appendChild(cb);
@@ -1438,10 +1438,22 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   return wrapper;
 }
 
+function getContentDepthLabel(depth) {
+  if (depth === 'full_text') return 'نص كامل';
+  if (depth === 'abstract_only') return 'ملخص فقط';
+  if (depth === 'structured_record') return 'سجل موثّق';
+  if (depth === 'metadata_only') return 'بيانات وصفية';
+  return '';
+}
+
 function createEvidenceCard(ev, idx, keywords = [], turn = null) {
   const isShamela = !ev.serverId || ev.serverId === 'shamela';
   const card = document.createElement('article');
   card.className = 'evidence-card';
+  const depthLabel = getContentDepthLabel(ev.contentDepth);
+  const depthBadgeHtml = depthLabel
+    ? `<span class="ev-depth-badge${ev.contentDepth === 'full_text' ? ' full' : ''}">${escapeHtml(depthLabel)}</span>`
+    : '';
 
   if (isShamela) {
     const citeLabel = ev.citation?.label || `المصدر (${ev.book_id}:${ev.page_id})`;
@@ -1458,6 +1470,7 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
         </div>
         <div class="ev-badges">
           <span class="layer-badge ${isMain ? 'main' : ''}">${isMain ? 'مصدر رئيسي' : 'مصدر مساند'}</span>
+          ${depthBadgeHtml}
         </div>
       </div>
       <p class="ev-excerpt">${highlightArabic(trimmedText, keywords)}</p>
@@ -1496,6 +1509,7 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
   const citeLabel = ev.citation?.label || origTitle;
   const citeMd = ev.citation?.markdown || citeLabel;
 
+  card.dataset.evId = ev.id || `${ev.serverId}:${ev.recordId}`;
   card.innerHTML = `
     <div class="ev-header">
       <div class="ev-book-wrap">
@@ -1504,6 +1518,7 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
       </div>
       <div class="ev-badges">
         <span class="ev-server-badge">${escapeHtml(ev.serverNameAr || ev.serverId)}</span>
+        ${depthBadgeHtml}
       </div>
     </div>
     ${metaParts.length ? `<p class="ev-meta-line">${escapeHtml(metaParts.join(' · '))}</p>` : ''}
@@ -2155,12 +2170,17 @@ async function openAcademicReader(ev, domainId = '') {
   state.reader.evRef = ev;
   state.reader.extNotes = String(ev.footnotes || '').trim();
 
+  const formatReaderEyebrow = (source) => {
+    const depthLabel = getContentDepthLabel(source.contentDepth);
+    return `${source.serverNameAr || source.serverId}${source.author ? ` · ${source.author}` : ''}${depthLabel ? ` · ${depthLabel}` : ''}`;
+  };
+
   configureReaderTabsForMode('external');
   if (els.btnReaderMore) els.btnReaderMore.hidden = true;
   els.readerDrawer.hidden = false;
   els.readerBookTitle.classList.toggle('ltr-prose', state.reader.lang !== 'ar');
   els.readerBookTitle.textContent = state.reader.title || 'مصدر أكاديمي';
-  els.readerEyebrow.textContent = `${ev.serverNameAr || ev.serverId}${ev.author ? ` · ${ev.author}` : ''}`;
+  els.readerEyebrow.textContent = formatReaderEyebrow(ev);
   els.readerCitationLine.textContent = ev.citation?.label || '';
   const safeHref = safeAcademicUrl(ev.citation?.url, ev.serverId);
   els.readerExternalLink.href = safeHref;
@@ -2210,12 +2230,38 @@ async function openAcademicReader(ev, domainId = '') {
             els.readerParallelOrig.textContent = state.reader.originalText;
           }
         }
+        if (data.contentDepth && ev.contentDepth !== data.contentDepth) {
+          ev.contentDepth = data.contentDepth;
+          changed = true;
+          const evKey = ev.id || `${ev.serverId}:${ev.recordId}`;
+          const newDepthLabel = getContentDepthLabel(data.contentDepth);
+          document.querySelectorAll('.evidence-card').forEach((cardEl) => {
+            if (cardEl.dataset.evId !== evKey) return;
+            const badges = cardEl.querySelector('.ev-badges');
+            if (!badges) return;
+            let badge = badges.querySelector('.ev-depth-badge');
+            if (!newDepthLabel) {
+              if (badge) badge.remove();
+              return;
+            }
+            if (!badge) {
+              badge = document.createElement('span');
+              badges.appendChild(badge);
+            }
+            badge.className = `ev-depth-badge${data.contentDepth === 'full_text' ? ' full' : ''}`;
+            badge.textContent = newDepthLabel;
+          });
+        }
+        if (data.fullTextSource && ev.fullTextSource !== data.fullTextSource) {
+          ev.fullTextSource = data.fullTextSource;
+          changed = true;
+        }
         if (data.author && !ev.author) {
           ev.author = data.author;
           state.reader.author = data.author;
           changed = true;
-          els.readerEyebrow.textContent = `${ev.serverNameAr || ev.serverId} · ${ev.author}`;
         }
+        els.readerEyebrow.textContent = formatReaderEyebrow(ev);
         if (data.year && !ev.year) {
           ev.year = data.year;
           changed = true;

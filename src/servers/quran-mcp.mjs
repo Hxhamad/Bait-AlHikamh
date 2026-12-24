@@ -159,6 +159,7 @@ export const quranMcpConnector = {
         identifiers: { ayahKey, surah: sNum, ayah: aNum },
         citation: buildCitationMarkdown(title, url, QURAN_ALLOWED_PATTERNS),
         sourceType: 'opened',
+        contentDepth: 'full_text',
       };
     });
     const out = { items, totalHits: rows.length, cached: false, latencyMs: Date.now() - started };
@@ -204,6 +205,7 @@ export const quranMcpConnector = {
       text: ayahText || tafsirEntries || 'تعذّر استخراج نص الآية.',
       originalText: ayahText || tafsirEntries || 'تعذّر استخراج نص الآية.',
       footnotes: tafsirEntries || '',
+      contentDepth: 'full_text',
       metadata: { ayahKey: cleanId },
       citation: buildCitationMarkdown(title, url, QURAN_ALLOWED_PATTERNS),
     };

@@ -1,43 +1,16 @@
 import { resolveConnectorBaseUrl } from '../core/config.mjs';
 import { buildCitationMarkdown } from '../core/citations.mjs';
 import {
-  extractXmlBlocks,
-  extractXmlTagText,
   fetchJsonSafe,
   fetchTextSafe,
   stripHtmlAndXml,
 } from '../core/http-utils.mjs';
-import { DOI_RE, formatAuthors, makeEvidenceItem, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
+import { DOI_RE, makeEvidenceItem, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
+import { extractJatsFullText, fetchPmcJatsByPmcid } from './fulltext-kit.mjs';
 
 const EUROPEPMC_URL_RE = /^https:\/\/europepmc\.org\/article\/[A-Z]+\/[A-Za-z0-9._-]+$/;
 const CLINICALTRIALS_URL_RE = /^https:\/\/clinicaltrials\.gov\/study\/NCT\d+$/;
 const OPENFDA_URL_RE = /^https:\/\/(?:open\.fda\.gov\/apis\/(?:drug\/label|food\/enforcement)\/|dailymed\.nlm\.nih\.gov\/dailymed\/drugInfo\.cfm\?setid=[A-Za-z0-9-]+)$/;
-
-function extractJatsAuthors(xml) {
-  const contribs = extractXmlBlocks(xml, 'contrib');
-  const names = [];
-  for (const c of contribs) {
-    if (!/\bcontrib-type\s*=\s*["']author["']/i.test(c) && contribs.length > 1) {
-      // Allow unnamed author blocks only if surname exists
-    }
-    const surname = extractXmlTagText(c, 'surname');
-    const given = extractXmlTagText(c, 'given-names');
-    const full = [given, surname].filter(Boolean).join(' ').trim();
-    if (full) names.push(full);
-    if (names.length >= 8) break;
-  }
-  return formatAuthors(names, 6);
-}
-
-function extractJatsYear(xml) {
-  const pubDates = extractXmlBlocks(xml, 'pub-date');
-  for (const pd of pubDates) {
-    const yr = extractXmlTagText(pd, 'year');
-    if (/^\d{4}$/.test(yr)) return yr;
-  }
-  const fallback = extractXmlTagText(xml, 'year');
-  return /^\d{4}$/.test(fallback) ? fallback : '';
-}
 
 export const europepmcConnector = {
   id: 'europepmc',
@@ -48,7 +21,7 @@ export const europepmcConnector = {
   needsKey: false,
   envKeyName: null,
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح (10 طلبات/ث) — يغطي MEDLINE والنص الكامل XML للوصول المفتوح',
+  rateLimitNote: 'مجاني بلا مفتاح (10 طلبات/ث) — يغطي MEDLINE والنص الكامل XML مع احتياط NCBI PMC',
   allowedCitationPatterns: [EUROPEPMC_URL_RE, DOI_RE],
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
@@ -96,6 +69,7 @@ export const europepmcConnector = {
             text: (abstract || title).slice(0, 1800),
             openAccess: r.isOpenAccess === 'Y' || Boolean(pmcid),
             canOpenFull: Boolean(pmcid || id),
+            contentDepth: 'abstract_only',
             identifiers: { pmid: r.pmid || '', pmcid, doi },
             alternateUrls,
             citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [EUROPEPMC_URL_RE, DOI_RE]),
@@ -121,17 +95,38 @@ export const europepmcConnector = {
             const { text: xml } = await fetchTextSafe(
               `${base}/${cleanId}/fullTextXML`,
               {},
-              { label: 'Europe PMC', signal, timeoutMs: 16_000, maxBytes: 1_500_000 }
+              { label: 'Europe PMC', signal, timeoutMs: 8_000, maxBytes: 1_800_000 }
             );
-            const title = extractXmlTagText(xml, 'article-title') || cleanId;
-            const author = extractJatsAuthors(xml);
-            const year = extractJatsYear(xml);
-            const venue = extractXmlTagText(xml, 'journal-title') || 'Europe PMC Open Access Full Text';
-            const abstractText = extractXmlTagText(xml, 'abstract');
-            const bodyXml = extractXmlBlocks(xml, 'body')[0] || '';
-            const paragraphs = extractXmlBlocks(bodyXml, 'p').slice(0, 18).map((p) => stripHtmlAndXml(p)).filter(Boolean);
-            const fullText = [abstractText ? `Abstract:\n${abstractText}` : '', ...paragraphs].filter(Boolean).join('\n\n').slice(0, 9000);
-            if (fullText) {
+            const parsed = extractJatsFullText(xml, { maxChars: 12_000 });
+            if (parsed.text) {
+              return {
+                id: `europepmc:${cleanId}`,
+                recordId: cleanId,
+                serverId: 'europepmc',
+                serverNameAr: 'Europe PMC',
+                title: parsed.title || cleanId,
+                originalTitle: parsed.title || cleanId,
+                author: parsed.author,
+                year: parsed.year,
+                venue: parsed.venue || 'Europe PMC Open Access Full Text',
+                lang: 'en',
+                text: parsed.text,
+                originalText: parsed.text,
+                contentDepth: 'full_text',
+                fullTextSource: 'europepmc_jats',
+                footnotes: `نص كامل مفتوح الوصول (PMCID: ${cleanId}).`,
+                metadata: { pmcid: cleanId },
+                citation: buildCitationMarkdown(`${(parsed.title || cleanId).slice(0, 55)} (${cleanId})`, `https://europepmc.org/article/PMC/${cleanId}`, [EUROPEPMC_URL_RE]),
+              };
+            }
+          } catch (err) {
+            if (signal?.aborted) throw err;
+            // Automatic fast fallback to NCBI PMC efetch JATS XML when EBI times out or fails
+          }
+          try {
+            const pmc = await fetchPmcJatsByPmcid(cleanId, { cache, signal });
+            if (pmc?.found) {
+              const title = pmc.title || cleanId;
               return {
                 id: `europepmc:${cleanId}`,
                 recordId: cleanId,
@@ -139,19 +134,22 @@ export const europepmcConnector = {
                 serverNameAr: 'Europe PMC',
                 title,
                 originalTitle: title,
-                author,
-                year,
-                venue,
+                author: pmc.author || '',
+                year: pmc.year || '',
+                venue: pmc.venue || 'PubMed Central Open Access Full Text',
                 lang: 'en',
-                text: fullText,
-                originalText: fullText,
-                footnotes: `نص مفتوح الوصول (PMCID: ${cleanId}).`,
+                text: pmc.text,
+                originalText: pmc.text,
+                contentDepth: 'full_text',
+                fullTextSource: 'pmc_jats',
+                footnotes: `نص كامل مفتوح الوصول مسترجع عبر احتياط NCBI PMC (PMCID: ${cleanId}).`,
                 metadata: { pmcid: cleanId },
                 citation: buildCitationMarkdown(`${title.slice(0, 55)} (${cleanId})`, `https://europepmc.org/article/PMC/${cleanId}`, [EUROPEPMC_URL_RE]),
               };
             }
-          } catch {
-            // Fall through to core JSON metadata lookup below
+          } catch (err) {
+            if (signal?.aborted) throw err;
+            // Fall through to metadata JSON lookup below
           }
         }
         const queryTerm = /^PMC\d+$/.test(cleanId) ? `PMCID:${cleanId}` : `EXT_ID:${cleanId.split(':').pop()}`;
@@ -182,7 +180,8 @@ export const europepmcConnector = {
           lang: 'en',
           text: abstract,
           originalText: abstract,
-          footnotes: r.isOpenAccess === 'Y' ? 'وصول مفتوح' : 'ملخص وبيانات وصفية فقط (قد يكون النص الكامل خلف جدار دفع)',
+          contentDepth: 'abstract_only',
+          footnotes: r.isOpenAccess === 'Y' ? 'ملخص فقط — لم يُستخرج نص كامل لهذا المعرّف.' : 'ملخص وبيانات وصفية فقط (قد يكون النص الكامل خلف جدار دفع).',
           metadata: { pmid: r.pmid || '', pmcid, doi },
           alternateUrls,
           citation: buildCitationMarkdown(`${title.slice(0, 55)}`, url, [EUROPEPMC_URL_RE, DOI_RE]),
@@ -246,6 +245,7 @@ export const clinicaltrialsConnector = {
             text,
             openAccess: true,
             canOpenFull: Boolean(nctId),
+            contentDepth: 'abstract_only',
             identifiers: { nctId, status },
             citation: buildCitationMarkdown(`${title.slice(0, 48)} (${nctId})`, url, [CLINICALTRIALS_URL_RE]),
           });
@@ -289,6 +289,7 @@ export const clinicaltrialsConnector = {
           lang: 'en',
           text,
           originalText: text,
+          contentDepth: 'full_text',
           footnotes: `آخر تحديث: ${ps.statusModule?.lastUpdatePostDateStruct?.date || 'غير محدد'}`,
           metadata: { nctId, status: ps.statusModule?.overallStatus || '' },
           citation: buildCitationMarkdown(`${title.slice(0, 48)} (${nctId})`, `https://clinicaltrials.gov/study/${nctId}`, [CLINICALTRIALS_URL_RE]),
@@ -309,6 +310,19 @@ function buildOpenFdaSearchExpr(query, isFood) {
     : `openfda.generic_name:"${escaped}"+openfda.brand_name:"${escaped}"+indications_and_usage:"${escaped}"`;
 }
 
+const OPENFDA_LABEL_SECTIONS = [
+  ['boxed_warning', 'Boxed Warning'],
+  ['indications_and_usage', 'Indications and Usage'],
+  ['dosage_and_administration', 'Dosage and Administration'],
+  ['contraindications', 'Contraindications'],
+  ['warnings_and_cautions', 'Warnings and Precautions'],
+  ['warnings', 'Warnings'],
+  ['adverse_reactions', 'Adverse Reactions'],
+  ['drug_interactions', 'Drug Interactions'],
+  ['use_in_specific_populations', 'Use in Specific Populations'],
+  ['clinical_pharmacology', 'Clinical Pharmacology'],
+];
+
 export const openfdaConnector = {
   id: 'openfda',
   nameAr: 'openFDA (الأدوية وسلامة الغذاء)',
@@ -319,11 +333,11 @@ export const openfdaConnector = {
   envKeyName: null,
   optionalKeyEnvName: 'OPENFDA_API_KEY',
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح (240 طلبًا/دقيقة)',
+  rateLimitNote: 'مجاني بلا مفتاح (240 طلبًا/دقيقة) — يفتح أقسام نشرة الدواء الكاملة عبر set_id',
   allowedCitationPatterns: [OPENFDA_URL_RE],
-  supportsOpen: false,
+  supportsOpen: true,
   supportedFilters: ['difficulty'],
-  systemGuidance: 'لـ openFDA: نشرات أدوية وتنبيهات سلامة أغذية أمريكية؛ ليست بديلًا عن الاستشارة الطبية أو اللوائح المحلية.',
+  systemGuidance: 'لـ openFDA: نشرات أدوية وتنبيهات سلامة أغذية أمريكية؛ استخدم academic_open بـ set_id لقراءة الجرعات وموانع الاستخدام والتحذيرات الكاملة. ليست بديلًا عن الاستشارة الطبية.',
   async search({ query, limit = 4, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('OPENFDA_API_URL', 'https://api.fda.gov');
     const apiKey = (process.env.OPENFDA_API_KEY || '').trim();
@@ -370,6 +384,7 @@ export const openfdaConnector = {
               text,
               openAccess: true,
               canOpenFull: false,
+              contentDepth: 'structured_record',
               identifiers: { recallNumber: r.recall_number || '' },
               citation: buildCitationMarkdown(`FDA Recall ${r.recall_number || ''}`.trim(), 'https://open.fda.gov/apis/food/enforcement/', [OPENFDA_URL_RE]),
             });
@@ -395,12 +410,71 @@ export const openfdaConnector = {
             lang: 'en',
             text,
             openAccess: true,
-            canOpenFull: false,
+            canOpenFull: Boolean(setId),
+            contentDepth: 'abstract_only',
             identifiers: { setId },
             citation: buildCitationMarkdown(`FDA: ${title.slice(0, 50)}`, url, [OPENFDA_URL_RE]),
           });
         });
         return { items, totalHits: Number(data?.meta?.results?.total || items.length) };
+      },
+    });
+  },
+  async open({ id, signal, cache }) {
+    const setId = String(id || '').trim();
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(setId)) {
+      throw Object.assign(new Error('معرّف نشرة الدواء set_id غير صالح.'), { status: 400 });
+    }
+    const base = resolveConnectorBaseUrl('OPENFDA_API_URL', 'https://api.fda.gov');
+    const apiKey = (process.env.OPENFDA_API_KEY || '').trim();
+    const keySuffix = apiKey ? `&api_key=${encodeURIComponent(apiKey)}` : '';
+    return withConnectorResilience({
+      id: 'openfda',
+      cache,
+      cacheKey: `openfda:o:${setId}`,
+      ttlMs: 15 * 60_000,
+      asRecord: true,
+      signal,
+      fetcher: async () => {
+        const searchExpr = encodeURIComponent(`set_id:"${setId}"`);
+        const { data } = await fetchJsonSafe(
+          `${base}/drug/label.json?search=${searchExpr}&limit=1${keySuffix}`,
+          {},
+          { label: 'openFDA', secretToRedact: apiKey, signal }
+        );
+        const r = data?.results?.[0];
+        if (!r) throw Object.assign(new Error('لم يُعثر على نشرة الدواء في openFDA.'), { status: 404 });
+        const brand = r.openfda?.brand_name?.[0] || '';
+        const generic = r.openfda?.generic_name?.[0] || '';
+        const title = [brand, generic].filter(Boolean).join(' / ') || `FDA Drug Label ${setId}`;
+        const sections = [];
+        for (const [key, label] of OPENFDA_LABEL_SECTIONS) {
+          const val = Array.isArray(r[key]) ? r[key].join('\n') : r[key];
+          if (!val) continue;
+          const cleaned = stripHtmlAndXml(String(val));
+          if (cleaned) sections.push(`## ${label}\n${cleaned.slice(0, 2200)}`);
+        }
+        const fullText = (sections.join('\n\n') || title).slice(0, 12_000);
+        const url = `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${setId}`;
+        return {
+          id: `openfda:drug:${setId}`,
+          recordId: setId,
+          serverId: 'openfda',
+          serverNameAr: 'openFDA',
+          title,
+          originalTitle: title,
+          author: r.openfda?.manufacturer_name?.[0] || 'FDA',
+          year: String(r.effective_time || '').slice(0, 4),
+          venue: 'openFDA Drug Label',
+          lang: 'en',
+          text: fullText,
+          originalText: fullText,
+          contentDepth: sections.length ? 'full_text' : 'structured_record',
+          ...(sections.length ? { fullTextSource: 'openfda_label' } : {}),
+          footnotes: `نشرة رسمية مسترجعة من openFDA (set_id: ${setId}). لا تُعد بديلًا عن الاستشارة الطبية.`,
+          metadata: { setId },
+          citation: buildCitationMarkdown(`FDA: ${title.slice(0, 50)}`, url, [OPENFDA_URL_RE]),
+        };
       },
     });
   },

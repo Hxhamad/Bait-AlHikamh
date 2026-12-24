@@ -1,11 +1,27 @@
 import { resolveConnectorBaseUrl } from '../core/config.mjs';
 import { buildCitationMarkdown } from '../core/citations.mjs';
-import { fetchJsonSafe, stripHtmlAndXml } from '../core/http-utils.mjs';
+import { fetchJsonSafe, fetchTextWithAllowedHosts, stripHtmlAndXml } from '../core/http-utils.mjs';
 import { formatAuthors, makeEvidenceItem, withConnectorResilience } from './connector-kit.mjs';
+import { cleanWorldBankPlainText } from './fulltext-kit.mjs';
 
 const ERIC_URL_RE = /^https:\/\/eric\.ed\.gov\/\?id=(?:ED|EJ)\d+$/;
 const WORLDBANK_URL_RE = /^https:\/\/documents\.worldbank\.org\/curated\/[a-z]{2}\/\d+\/?[A-Za-z0-9._-]*$/;
 const MET_URL_RE = /^https:\/\/www\.metmuseum\.org\/art\/collection\/search\/\d+$/;
+
+function isAllowedWorldBankTxtUrl(urlStr) {
+  const override = (process.env.WORLDBANK_TXT_URL || '').trim().replace(/\/$/, '');
+  if (override && String(urlStr || '').startsWith(`${override}/`)) return true;
+  return /^https:\/\/documents\d?\.worldbank\.org\/curated\/[a-z]{2}\/\d+\/(?:text|txt)\/[^\s<>"]+\.txt$/i.test(String(urlStr || ''));
+}
+
+function upgradeWorldBankUrl(raw) {
+  return String(raw || '').trim().replace(/^http:\/\/(documents\d?\.worldbank\.org\/)/i, 'https://$1');
+}
+
+function upgradeWorldBankTxtUrl(raw) {
+  return upgradeWorldBankUrl(raw)
+    .replace(/^(https:\/\/documents\d?\.worldbank\.org\/curated\/[a-z]{2}\/\d+)\/text\//i, '$1/txt/');
+}
 
 export const ericConnector = {
   id: 'eric',
@@ -16,11 +32,11 @@ export const ericConnector = {
   needsKey: false,
   envKeyName: null,
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح (يعيد JSON بترويسة text/plain)',
+  rateLimitNote: 'مجاني بلا مفتاح (يعيد JSON بترويسة text/plain — ملخصات فقط)',
   allowedCitationPatterns: [ERIC_URL_RE],
   supportsOpen: false,
   supportedFilters: ['difficulty', 'author', 'work'],
-  systemGuidance: 'لـ ERIC: قاعدة وزارة التعليم الأمريكية للأبحاث التربوية؛ استخدم مصطلحات إنجليزية مثل curriculum أو special education.',
+  systemGuidance: 'لـ ERIC: قاعدة وزارة التعليم الأمريكية للأبحاث التربوية؛ استخدم مصطلحات إنجليزية مثل curriculum أو special education. تعيد ملخصات فقط.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('ERIC_API_URL', 'https://api.ies.ed.gov/eric/');
     const params = new URLSearchParams({
@@ -55,6 +71,7 @@ export const ericConnector = {
             text: (desc || title).slice(0, 1600),
             openAccess: Boolean(d.e_fulltextauth),
             canOpenFull: false,
+            contentDepth: 'abstract_only',
             identifiers: { ericId: id },
             citation: buildCitationMarkdown(`${title.slice(0, 50)} (${id})`, url, [ERIC_URL_RE]),
           });
@@ -74,17 +91,18 @@ export const worldbankConnector = {
   needsKey: false,
   envKeyName: null,
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح (World Bank Documents & Reports v3)',
+  rateLimitNote: 'مجاني بلا مفتاح — يتيح النص الكامل txt عند توفره',
   allowedCitationPatterns: [WORLDBANK_URL_RE],
-  supportsOpen: false,
+  supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
-  systemGuidance: 'للبنك الدولي: يغطي تقارير الاقتصاد والمالية والتنمية والتمويل الإسلامي والنقل؛ أثبت سنة التقرير والبلد حرفيًا.',
+  systemGuidance: 'للبنك الدولي: يغطي تقارير الاقتصاد والمالية والتنمية والتمويل الإسلامي والنقل؛ استخدم academic_open لجلب النص الكامل للتقرير عند توفره.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('WORLDBANK_API_URL', 'https://search.worldbank.org/api/v3/wds');
     const params = new URLSearchParams({
       format: 'json',
       qterm: String(query || '').trim(),
       rows: String(Math.min(Math.max(limit, 1), 8)),
+      fl: 'id,display_title,url,txturl,abstracts,docdt,docty,authors',
     });
     return withConnectorResilience({
       id: 'worldbank',
@@ -98,7 +116,7 @@ export const worldbankConnector = {
         const docs = Object.values(docsObj).filter((d) => d && d.id && d.display_title);
         const items = docs.map((d) => {
           const title = stripHtmlAndXml(d.display_title || '');
-          const rawUrl = String(d.url || '').trim().replace(/^http:\/\/documents\.worldbank\.org\//, 'https://documents.worldbank.org/');
+          const rawUrl = upgradeWorldBankUrl(d.url);
           const abstract = stripHtmlAndXml(d.abstracts?.['cdata!'] || d.abstract?.['cdata!'] || '');
           const authors = d.authors && typeof d.authors === 'object'
             ? formatAuthors(Object.values(d.authors).map((a) => a?.author))
@@ -116,12 +134,94 @@ export const worldbankConnector = {
             lang: 'en',
             text: (abstract || `${title}${d.docty ? ` — ${d.docty}` : ''}${year ? ` (${year})` : ''}.`).slice(0, 1600),
             openAccess: true,
-            canOpenFull: false,
+            canOpenFull: Boolean(d.txturl || d.id),
+            contentDepth: 'abstract_only',
             identifiers: { wbDocId: String(d.id) },
             citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, rawUrl, [WORLDBANK_URL_RE]),
           });
         });
         return { items, totalHits: Number(data?.total || items.length) };
+      },
+    });
+  },
+  async open({ id, signal, cache }) {
+    const wbId = String(id || '').trim();
+    if (!/^\d{4,16}$/.test(wbId)) {
+      throw Object.assign(new Error('معرّف تقرير البنك الدولي غير صالح.'), { status: 400 });
+    }
+    const base = resolveConnectorBaseUrl('WORLDBANK_API_URL', 'https://search.worldbank.org/api/v3/wds');
+    return withConnectorResilience({
+      id: 'worldbank',
+      cache,
+      cacheKey: `wb:o:${wbId}`,
+      ttlMs: 15 * 60_000,
+      asRecord: true,
+      signal,
+      fetcher: async () => {
+        const params = new URLSearchParams({
+          format: 'json',
+          id: wbId,
+          fl: 'id,display_title,url,txturl,abstracts,docdt,docty,authors',
+        });
+        const { data } = await fetchJsonSafe(`${base}?${params.toString()}`, {}, { label: 'World Bank', signal });
+        const docsObj = data?.documents && typeof data.documents === 'object' ? data.documents : {};
+        const d = Object.values(docsObj).find((entry) => entry && String(entry.id) === wbId)
+          || Object.values(docsObj).find((entry) => entry && entry.id && entry.display_title);
+        if (!d) throw Object.assign(new Error('لم يُعثر على هذا التقرير في البنك الدولي.'), { status: 404 });
+
+        const title = stripHtmlAndXml(d.display_title || wbId);
+        const rawUrl = upgradeWorldBankUrl(d.url);
+        const txtUrl = upgradeWorldBankTxtUrl(d.txturl);
+        const abstract = stripHtmlAndXml(d.abstracts?.['cdata!'] || d.abstract?.['cdata!'] || '');
+        const authors = d.authors && typeof d.authors === 'object'
+          ? formatAuthors(Object.values(d.authors).map((a) => a?.author), 8)
+          : '';
+        const year = String(d.docdt || '').slice(0, 4);
+
+        let fullText = '';
+        if (txtUrl && isAllowedWorldBankTxtUrl(txtUrl)) {
+          try {
+            const { text: rawTxt } = await fetchTextWithAllowedHosts(txtUrl, isAllowedWorldBankTxtUrl, {}, {
+              label: 'World Bank Fulltext',
+              signal,
+              timeoutMs: 14_000,
+              maxBytes: 1_200_000,
+            });
+            fullText = cleanWorldBankPlainText(rawTxt, { maxChars: 12_000 });
+          } catch (err) {
+            if (signal?.aborted) throw err;
+            // Re-throw explicit SSRF / host rejection; otherwise fall back gracefully to abstract
+            if (err?.code === 'DISALLOWED_REDIRECT' || err?.code === 'DISALLOWED_HOST') {
+              throw err;
+            }
+          }
+        }
+
+        const hasFullText = fullText.length >= 120;
+        const bodyText = hasFullText
+          ? fullText
+          : (abstract || `${title}${d.docty ? ` — ${d.docty}` : ''}${year ? ` (${year})` : ''}.`);
+        return {
+          id: `worldbank:${d.id}`,
+          recordId: String(d.id),
+          serverId: 'worldbank',
+          serverNameAr: 'البنك الدولي',
+          title,
+          originalTitle: title,
+          author: authors,
+          year,
+          venue: d.docty || 'World Bank Report',
+          lang: 'en',
+          text: bodyText,
+          originalText: bodyText,
+          contentDepth: hasFullText ? 'full_text' : 'abstract_only',
+          ...(hasFullText ? { fullTextSource: 'worldbank_txt' } : {}),
+          footnotes: hasFullText
+            ? 'نص التقرير الكامل مستخرج من ملف text الرسمي للبنك الدولي.'
+            : 'ملخص فقط — لا يتوفر ملف نصي كامل قابل للفتح لهذا التقرير.',
+          metadata: { wbDocId: String(d.id) },
+          citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, rawUrl, [WORLDBANK_URL_RE]),
+        };
       },
     });
   },
@@ -187,6 +287,7 @@ export const metMuseumConnector = {
             text: text || title,
             openAccess: Boolean(o.isPublicDomain),
             canOpenFull: true,
+            contentDepth: 'structured_record',
             identifiers: { objectID: objId },
             citation: buildCitationMarkdown(`${title.slice(0, 50)} (Met #${objId})`, url, [MET_URL_RE]),
           });
@@ -234,6 +335,7 @@ export const metMuseumConnector = {
           lang: 'en',
           text,
           originalText: text,
+          contentDepth: 'structured_record',
           footnotes: o.accessionNumber ? `Accession Number: ${o.accessionNumber}` : '',
           metadata: { objectID: objId },
           citation: buildCitationMarkdown(`${title.slice(0, 50)} (Met #${objId})`, `https://www.metmuseum.org/art/collection/search/${objId}`, [MET_URL_RE]),

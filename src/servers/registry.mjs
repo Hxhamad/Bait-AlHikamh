@@ -7,6 +7,7 @@ import { backboneConnectors } from './academic-backbone.mjs';
 import { stemConnectors } from './stem-connectors.mjs';
 import { healthConnectors } from './health-connectors.mjs';
 import { humanitiesSocialConnectors } from './humanities-social.mjs';
+import { fulltextConnectors } from './fulltext-connectors.mjs';
 
 export { MAX_ACTIVE_SERVERS };
 
@@ -19,6 +20,7 @@ const ALL_CONNECTORS = [
   ...stemConnectors,
   ...healthConnectors,
   ...humanitiesSocialConnectors,
+  ...fulltextConnectors,
 ];
 
 const SERVER_MAP = new Map(ALL_CONNECTORS.map((c) => [c.id, c]));

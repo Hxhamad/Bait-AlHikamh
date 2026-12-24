@@ -107,6 +107,114 @@ export async function fetchJsonSafe(url, init = {}, opts = {}) {
   }
 }
 
+function isUrlMatchingAllowlist(urlStr, allowedUrlRe) {
+  try {
+    const u = new URL(urlStr);
+    const isLocalHttp = u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
+    if (u.protocol !== 'https:' && !isLocalHttp) return false;
+  } catch {
+    return false;
+  }
+  if (typeof allowedUrlRe === 'function') return Boolean(allowedUrlRe(urlStr));
+  if (allowedUrlRe instanceof RegExp) return allowedUrlRe.test(urlStr);
+  return false;
+}
+
+export async function fetchTextWithAllowedHosts(url, allowedUrlRe, init = {}, {
+  timeoutMs = 15_000,
+  signal,
+  label = 'المصدر الأكاديمي',
+  secretToRedact = '',
+  maxBytes = 2_500_000,
+  maxRedirects = 3,
+} = {}) {
+  let currentUrl = String(url || '').trim();
+  if (!isUrlMatchingAllowlist(currentUrl, allowedUrlRe)) {
+    throw Object.assign(new Error(`رابط ${label} غير مسموح به أمنيًا.`), { status: 403, code: 'DISALLOWED_HOST' });
+  }
+  try {
+    return await withUpstreamTimeout(signal, timeoutMs, async (requestSignal) => {
+      for (let hop = 0; hop <= maxRedirects; hop++) {
+        const res = await fetch(currentUrl, {
+          ...init,
+          redirect: 'manual',
+          headers: {
+            'User-Agent': DEFAULT_USER_AGENT,
+            ...(init.headers || {}),
+          },
+          signal: requestSignal,
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const loc = res.headers.get('location');
+          await res.body?.cancel().catch(() => {});
+          if (!loc || hop >= maxRedirects) {
+            throw Object.assign(new Error(`تجاوز ${label} حدّ إعادة التوجيه المسموح.`), { status: 502, code: 'REDIRECT_LIMIT' });
+          }
+          let nextUrl;
+          try {
+            nextUrl = new URL(loc, currentUrl).toString();
+          } catch {
+            throw Object.assign(new Error(`عنوان إعادة التوجيه من ${label} غير صالح.`), { status: 502, code: 'INVALID_REDIRECT' });
+          }
+          if (!isUrlMatchingAllowlist(nextUrl, allowedUrlRe)) {
+            throw Object.assign(new Error(`رُفضت إعادة التوجيه من ${label} لنطاق غير معتمد.`), { status: 403, code: 'DISALLOWED_REDIRECT' });
+          }
+          currentUrl = nextUrl;
+          continue;
+        }
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          const msg = res.status === 429
+            ? `بلغنا حدّ الطلبات المؤقت لدى ${label}. أعد المحاولة بعد قليل.`
+            : `تعذّر الاتصال بـ ${label} (${res.status}).`;
+          const err = new Error(sanitizeErrorText(msg, secretToRedact));
+          err.status = res.status;
+          if (errText && errText.length < 240 && !/<!doctype|<html/i.test(errText)) {
+            err.detail = sanitizeErrorText(errText, secretToRedact);
+          }
+          throw err;
+        }
+        // Stream-read up to maxBytes to avoid buffering oversized upstream bodies in memory
+        let text = '';
+        let truncated = false;
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let bytesRead = 0;
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              bytesRead += value.byteLength;
+              if (bytesRead > maxBytes) {
+                const keep = Math.max(0, value.byteLength - (bytesRead - maxBytes));
+                if (keep > 0) text += decoder.decode(value.subarray(0, keep), { stream: true });
+                truncated = true;
+                await reader.cancel().catch(() => {});
+                break;
+              }
+              text += decoder.decode(value, { stream: true });
+            }
+            text += decoder.decode();
+          } finally {
+            reader.releaseLock();
+          }
+        } else {
+          const raw = await res.text();
+          truncated = raw.length > maxBytes;
+          text = truncated ? raw.slice(0, maxBytes) : raw;
+        }
+        return { text, status: res.status, headers: res.headers, truncated, finalUrl: currentUrl };
+      }
+      throw Object.assign(new Error(`تجاوز ${label} حدّ إعادة التوجيه المسموح.`), { status: 502, code: 'REDIRECT_LIMIT' });
+    });
+  } catch (err) {
+    const error = normalizeUpstreamError(err, secretToRedact);
+    if (error.status || signal?.aborted) throw error;
+    throw Object.assign(new Error(`تعذّر الاتصال بـ ${label} مؤقتًا. أعد المحاولة بعد لحظات.`), { status: 502 });
+  }
+}
+
 const ENTITY_MAP = new Map([
   ['amp', '&'],
   ['lt', '<'],

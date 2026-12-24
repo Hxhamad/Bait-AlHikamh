@@ -207,3 +207,37 @@
     - ترقية `research-agent.mjs` لدمج سجلات `academic_open`/`quran_tafsir` داخل `collectedEvidence` (`Map`)، والتدهور السلس عند فشل `tools/list` للشاملة في البحث متعدّد الخوادم، وتفعيل `shamelaCategoryIds` الافتراضية، وإطلاق `tool_end` لمسار `gemini`/`anthropic`.
     - إضافة تبويب «بيانات وملاحظات المصدر» / «التفسير والحواشي» وإلغاء الطلبات المتسابقة (`requestSeq`/`AbortController`) وحفظ الترجمة على كائن المصدر، وإصلاح تخطيط `.scope-panel` بتمرير مفرد دون تداخل على `1280×720` و`390×844`، وإخفاء زر «عرض باللغة الأصلية» عند كون المصادر عربية خالصة، وطيّ البطاقات بعد ١٢ مصدرًا، وعدم خصم الترجمة المخبّأة من السقف اليومي، وتحسين حجب `Token <secret>` في `sanitizeErrorText`.
     - إبقاء التحقق الصريح واضحًا: جرى التحقق الحي من موصلات `quran_mcp` و`openaire` و`arxiv` و`usgs` و`who_gho`، ومن واجهة `POST /api/translate` سابقًا عبر `deepseek-flash`؛ بينما تُغطّى بقية مسارات المراجعة (مثل محاكاة 429/502 و`DAILY_TRANSLATE_LIMIT=1`) باختبارات محاكاة محلية بلا مفاتيح.
+
+---
+
+## ١٣. استرجاع النصوص الكاملة مفتوحة الوصول (Step 1 + Step 2) (`2026-12-24`)
+
+- **الخط المرجعي والفرع:** بُني العمل على `main` بعد دمج PR #4 (`3b994a8`) داخل الفرع `feat/oa-fulltext-retrieval`.
+- **الحماية من SSRF وطبقة المعالجة (`src/core/http-utils.mjs` و`src/servers/fulltext-kit.mjs`):**
+  - إضافة `fetchTextWithAllowedHosts` مع `redirect: 'manual'` (حتى 3 قفزات) والتحقق من كل رابط و`Location` ضد القائمة البيضاء واشتراط `https://` (أو `localhost`/`127.0.0.1` للاختبار المحلي)، وسقف قراءة متدفّق `maxBytes`.
+  - إنشاء `src/servers/fulltext-kit.mjs` (صفر اعتماديات) ليضم: `extractJatsFullText` (حذف `<ref-list>`/`<ack>`/`<fn-group>`)، `extractArxivHtmlFullText` (تنظيف `<script>`/`<nav>`/`.ltx_bibliography`/`.ltx_appendix` ومنع تكرار الملخص)، `extractGrobidTeiFullText` (يدعم شكلَي `<TEI><text><body><div>` و`<html><body><tei><text><div>` غير حسّاس لحالة الأحرف)، `cleanWorldBankPlainText`، `selectRelevantExcerpt` (يحفظ الملخص الافتتاحي وينتقي الأقسام الأعلى صلة بالاستعلام)، `fetchPmcJatsByPmcid`، و`resolveFullTextByDoi` (سلسلة `DOI → NCBI PMC JATS → OpenAlex TEI → CORE`).
+  - توسيع `makeEvidenceItem` في `src/servers/connector-kit.mjs` بحقلَي `contentDepth` (`full_text` | `abstract_only` | `structured_record` | `metadata_only`) و`fullTextSource` (مع إبقاء الحقل اختياريًا للتوافق مع الجلسات السابقة).
+- **الخطوة 1 — ترقيات الاسترجاع الكامل بلا مفاتيح:**
+  - `arxiv`: تفعيل `supportsOpen: true` وفتح نسخة HTML الرسمية عبر `arxiv.org/html` مع عودة سلسة إلى ملخص Atom (`abstract_only`) عند غياب النسخة.
+  - `europepmc`: الإبقاء على `fullTextXML` كخيار أول بمهلة مخفّضة `8s` مع احتياط سريع تلقائي عبر `NCBI PMC efetch.fcgi?db=pmc` (بعد رصد مهلة EBI وتقييد `BioC pmcoa.cgi` بـ `429` حيًا).
+  - `worldbank`: تفعيل `supportsOpen: true` وجلب `txturl` عبر `upgradeWorldBankTxtUrl` (ترقية `http://` وتحويل `/text/` إلى `/txt/` لتجنّب قفزة `http://` الوسطية غير المشفّرة التي رُصدت حيًا عبر 3 تقارير فعلية).
+  - `openfda`: تفعيل `supportsOpen: true` وفتح أقسام نشرة الدواء الكاملة عبر `set_id` (`openfda_label`) مع وسم سجلات سحب الغذاء كـ `structured_record`.
+  - `doaj` و`openaire` و`hal` و`osti` و`usgs`: تفعيل `supportsOpen: true` واسترجاع النص الكامل عبر سلسلة `resolveFullTextByDoi` (مع قبول المعرّف الأصلي، و`doi:`، وDOI المجرّد البادئ بـ `10.`).
+  - وسم `shamela` و`quran_mcp` كـ `full_text`، و`nvd`/`pubchem`/`gbif`/`met_museum` كـ `structured_record`، وإبقاء `eric` كـ `abstract_only`.
+- **الخطوة 2 — مجمّعات النص الكامل الاختيارية (`src/servers/fulltext-connectors.mjs`):**
+  - تسجيل `openalex` (`OPENALEX_API_KEY`، استخراج GROBID TEI XML) و`core` (`CORE_API_KEY`، `Authorization: Bearer` وحارس `CORE_UNAVAILABLE_RE` لرفض عبارة `Not available for public API users`)، ليصبح السجل **21 خادمًا (19 بلا مفاتيح متاحة دائمًا + خادمان اختياريان)**.
+  - إلحاق الخادمين اختياريًا في الخانة الخامسة للمحاور الـ 7 ذات الصلة في `src/domains/isced.mjs` (تُعطَّل تلقائيًا عند غياب المفاتيح دون أخطاء)، وتوثيق `NCBI_API_KEY` و`OPENALEX_API_KEY` و`CORE_API_KEY` في `.env.example` و`README.md`.
+- **الوكيل والواجهة (`src/agent/research-agent.mjs` و`public/`):**
+  - إضافة `selectRelevantExcerpt` (`6,000` حرف) وتحديث `addExternalItem` لترقية `contentDepth` و`fullTextSource`، وتوجيه الوكيل لفتح `canOpenFull: true` والتصريح عند الاكتفاء بالملخص، وإضافة الفتح التلقائي لجولة `gemini`/`anthropic` المفردة (حتى 3 مصادر، مصدر واحد كحد أقصى لكل خادم).
+  - إضافة شارات `.ev-depth-badge` أحادية اللون (`#151412` / `#F4EFE3` فقط، خط صلب معكوس للنص الكامل ومتقطّع للملخص/السجل الموثّق) وتحديثها حيًا عند فتح القارئ، ورفع إصدارَي الواجهة إلى `?v=20270106`.
+- **التحقق والنتائج:**
+  - `node --check` ناجح على `server.mjs` و`public/app.js` وجميع الملفات المعدّلة والمضافة و`tests/multi-source.test.mjs`.
+  - `git diff --check` ناجح (صفر أخطاء مسافات).
+  - `npm test`: **52/52 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)، منها 6 اختبارات جديدة شاملة لمحلّلات `fulltext-kit` واختبارات `open()` وحماية SSRF وسلسلة DOI وتقييد `openalex`/`core` وحجب الأسرار والفتح التلقائي لـ `gemini` ودالة `getContentDepthLabel`.
+  - **الفحص الحي بلا مفاتيح (`node`):**
+    - `arxiv:2407.20595v1`: `492ms` · `full_text` (`arxiv_html`) · `11,543` حرفًا.
+    - `doi:10.1371/journal.pone.0213507`: `581ms` · `full_text` (`pmc_jats`) · `11,569` حرفًا.
+    - `openfda:0098dec4`: `964ms` · `full_text` (`openfda_label`) · `12,000` حرف.
+    - `worldbank:32426766`: `509ms` · `full_text` (`worldbank_txt`) · `11,949` حرفًا (و`worldbank:26457891`: `205ms` · `11,952` حرفًا).
+  - **الفحص البصري بـ Chromium/Playwright (Python):** `1280×720` و`390×844` (نهاري وليلي) — صفر أخطاء Console، صفر مخالفات CSP، صفر تجاوز أفقي، وظهور الشارات الثلاث (`نص كامل` بخلفية سوداء وحد صلب، `ملخص فقط` و`سجل موثّق` بحد متقطّع) وإخفاء الشارة للبطاقة التراثية القديمة وظهور عبارة «يتطلب مفتاحًا اختياريًا على الخادم».
+  - **فجوات التحقق الصريحة:** لم تتوفر مفاتيح `OPENALEX_API_KEY` أو `CORE_API_KEY` أو `NCBI_API_KEY` في بيئة التشغيل، لذا غُطّيت مسارات `openalex` و`core` والاحتياط المرتبط بمفاتيح الاختبار بمحاكاة محلية فقط؛ كما لم يُجرَ تشغيل حي لمزوّد LLM (DeepSeek/Meta/Gemini/Anthropic) خلال هذه الجلسة.

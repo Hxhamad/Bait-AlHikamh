@@ -5,9 +5,11 @@ import {
   extractXmlTagText,
   fetchJsonSafe,
   fetchTextSafe,
+  fetchTextWithAllowedHosts,
   stripHtmlAndXml,
 } from '../core/http-utils.mjs';
 import { DOI_RE, formatAuthors, makeEvidenceItem, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
+import { extractArxivHtmlFullText, resolveFullTextByDoi } from './fulltext-kit.mjs';
 
 const ARXIV_ID_RE = /^(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
 const ARXIV_URL_RE = /^https:\/\/arxiv\.org\/abs\/(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
@@ -16,6 +18,12 @@ const OSTI_URL_RE = /^https:\/\/www\.osti\.gov\/biblio\/\d+$/;
 const PUBCHEM_URL_RE = /^https:\/\/pubchem\.ncbi\.nlm\.nih\.gov\/compound\/\d+$/;
 const GBIF_URL_RE = /^https:\/\/www\.gbif\.org\/species\/\d+$/;
 const USGS_URL_RE = /^https:\/\/pubs\.usgs\.gov\/publication\/[A-Za-z0-9._-]+$/;
+
+function isAllowedArxivHtmlUrl(urlStr) {
+  const override = (process.env.ARXIV_HTML_URL || '').trim().replace(/\/$/, '');
+  if (override && String(urlStr || '').startsWith(`${override}/`)) return true;
+  return /^https:\/\/(?:arxiv|browse\.arxiv)\.org\/html\/[^\s<>"]+$/.test(String(urlStr || ''));
+}
 
 const ARXIV_STOPWORDS = new Set([
   'in', 'of', 'for', 'the', 'and', 'or', 'andnot', 'not', 'with', 'on', 'to',
@@ -58,7 +66,8 @@ function parseArxivFeed(xml) {
       lang: 'en',
       text: summary,
       openAccess: true,
-      canOpenFull: false,
+      canOpenFull: Boolean(ARXIV_ID_RE.test(canonicalId)),
+      contentDepth: 'abstract_only',
       identifiers: { arxivId: canonicalId },
       citation: buildCitationMarkdown(`${title.slice(0, 55)} (arXiv:${canonicalId})`, url, [ARXIV_URL_RE]),
     });
@@ -74,11 +83,11 @@ export const arxivConnector = {
   needsKey: false,
   envKeyName: null,
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح — مسودات علمية أولية (Preprints)',
+  rateLimitNote: 'مجاني بلا مفتاح — مسودات علمية أولية مع النص الكامل HTML عند توفره',
   allowedCitationPatterns: [ARXIV_URL_RE],
-  supportsOpen: false,
+  supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
-  systemGuidance: 'لـ arXiv: مسودات بحثية أولية (Preprints) وليست بالضرورة محكّمة؛ استخدم مصطلحات إنجليزية دقيقة واذكر معرّف arXiv.',
+  systemGuidance: 'لـ arXiv: مسودات بحثية أولية (Preprints) وليست بالضرورة محكّمة؛ استخدم academic_open لجلب النص الكامل HTML عند توفره واذكر معرّف arXiv.',
   async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('ARXIV_API_URL', 'https://arxiv.org/api/query');
     const queryExpr = buildArxivSearchExpr(query);
@@ -100,6 +109,66 @@ export const arxivConnector = {
         const { text } = await fetchTextSafe(`${base}?${params.toString()}`, {}, { label: 'arXiv', signal, timeoutMs: 18_000 });
         const items = parseArxivFeed(text);
         return { items, totalHits: items.length };
+      },
+    });
+  },
+  async open({ id, signal, cache }) {
+    const arxivId = String(id || '').trim();
+    if (!ARXIV_ID_RE.test(arxivId)) {
+      throw Object.assign(new Error('معرّف arXiv غير صالح.'), { status: 400 });
+    }
+    const apiBase = resolveConnectorBaseUrl('ARXIV_API_URL', 'https://arxiv.org/api/query');
+    const htmlBase = resolveConnectorBaseUrl('ARXIV_HTML_URL', 'https://arxiv.org/html');
+    return withConnectorResilience({
+      id: 'arxiv',
+      cache,
+      cacheKey: `arxiv:o:${arxivId}`,
+      ttlMs: 15 * 60_000,
+      asRecord: true,
+      signal,
+      fetcher: async () => {
+        const encodedId = encodeURIComponent(arxivId).replace(/%2F/gi, '/');
+        const [metaResult, htmlResult] = await Promise.all([
+          fetchTextSafe(`${apiBase}?id_list=${encodeURIComponent(arxivId)}`, {}, { label: 'arXiv', signal, timeoutMs: 14_000 })
+            .then((r) => parseArxivFeed(r.text)[0] || null)
+            .catch(() => null),
+          fetchTextWithAllowedHosts(`${htmlBase}/${encodedId}`, isAllowedArxivHtmlUrl, {}, {
+            label: 'arXiv HTML',
+            signal,
+            timeoutMs: 14_000,
+            maxBytes: 1_800_000,
+          }).catch(() => null),
+        ]);
+        if (signal?.aborted) throw signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        const htmlText = htmlResult?.text ? extractArxivHtmlFullText(htmlResult.text, { maxChars: 12_000 }) : '';
+        if (!metaResult && !htmlText) {
+          throw Object.assign(new Error('لم يُعثر على هذه الورقة في arXiv.'), { status: 404 });
+        }
+        const hasFullHtml = htmlText.length >= 500;
+        const bodyText = hasFullHtml ? htmlText : (metaResult?.text || 'لا يتوفر نص HTML لهذه الورقة على arXiv.');
+        const title = metaResult?.title || `arXiv:${arxivId}`;
+        const url = `https://arxiv.org/abs/${arxivId}`;
+        return {
+          id: `arxiv:${arxivId}`,
+          recordId: arxivId,
+          serverId: 'arxiv',
+          serverNameAr: 'arXiv',
+          title,
+          originalTitle: title,
+          author: metaResult?.author || '',
+          year: metaResult?.year || '',
+          venue: 'arXiv (Preprint)',
+          lang: 'en',
+          text: bodyText,
+          originalText: bodyText,
+          contentDepth: hasFullHtml ? 'full_text' : 'abstract_only',
+          ...(hasFullHtml ? { fullTextSource: 'arxiv_html' } : {}),
+          footnotes: hasFullHtml
+            ? 'نص كامل مستخرج من نسخة arXiv HTML الرسمية (مسودة علمية Preprint — تحقّق من حالة التحكيم).'
+            : 'ملخص فقط — لا تتوفر نسخة HTML رسمية لهذه الورقة على arXiv.',
+          metadata: { arxivId },
+          citation: buildCitationMarkdown(`${title.slice(0, 55)} (arXiv:${arxivId})`, url, [ARXIV_URL_RE]),
+        };
       },
     });
   },
@@ -184,6 +253,7 @@ export const nvdConnector = {
             text: [descEn, cvssText].filter(Boolean).join('\n'),
             openAccess: true,
             canOpenFull: false,
+            contentDepth: 'structured_record',
             identifiers: { cveId, cvss: metric?.score ?? null, severity: metric?.severity || '' },
             citation: buildCitationMarkdown(cveId, url, [NVD_URL_RE]),
           });
@@ -194,6 +264,16 @@ export const nvdConnector = {
   },
 };
 
+function doiFullTextNote(resolved) {
+  if (resolved?.found) {
+    if (resolved.fullTextSource === 'pmc_jats') return 'نص كامل مفتوح الوصول مسترجع عبر NCBI PMC بالاعتماد على معرّف DOI.';
+    if (resolved.fullTextSource === 'openalex_tei') return 'نص كامل مفتوح الوصول مسترجع عبر OpenAlex TEI XML بالاعتماد على معرّف DOI.';
+    if (resolved.fullTextSource === 'core_fulltext') return 'نص كامل مفتوح الوصول مسترجع عبر CORE بالاعتماد على معرّف DOI.';
+    return 'نص كامل مفتوح الوصول مسترجع عبر معرّف DOI.';
+  }
+  return 'ملخص فقط — لم يُعثر على نص كامل مفتوح قابل للتحليل عبر DOI.';
+}
+
 export const ostiConnector = {
   id: 'osti',
   nameAr: 'OSTI.GOV (الطاقة والهندسة)',
@@ -203,11 +283,11 @@ export const ostiConnector = {
   needsKey: false,
   envKeyName: null,
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح — تقارير وزارة الطاقة الأمريكية',
+  rateLimitNote: 'مجاني بلا مفتاح — تقارير وزارة الطاقة الأمريكية مع حلّ DOI عند توفره',
   allowedCitationPatterns: [OSTI_URL_RE, DOI_RE],
-  supportsOpen: false,
+  supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
-  systemGuidance: 'لـ OSTI.GOV: تقارير وزارة الطاقة الأمريكية في الطاقة والبترول والهندسة والفيزياء.',
+  systemGuidance: 'لـ OSTI.GOV: تقارير وزارة الطاقة الأمريكية في الطاقة والبترول والهندسة والفيزياء. استخدم academic_open عند توفر DOI.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('OSTI_API_URL', 'https://www.osti.gov/api/v1/records');
     const params = new URLSearchParams({
@@ -244,12 +324,67 @@ export const ostiConnector = {
             lang: 'en',
             text: (desc || title).slice(0, 1400),
             openAccess: true,
-            canOpenFull: false,
+            canOpenFull: Boolean(doi),
+            contentDepth: 'abstract_only',
             identifiers: { ostiId, doi },
             citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [OSTI_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: items.length };
+      },
+    });
+  },
+  async open({ id, signal, cache }) {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) throw Object.assign(new Error('معرّف سجل OSTI غير صالح.'), { status: 400 });
+    const base = resolveConnectorBaseUrl('OSTI_API_URL', 'https://www.osti.gov/api/v1/records');
+    const directDoi = cleanId.toLowerCase().startsWith('doi:')
+      ? normalizeDoi(cleanId.slice(4))
+      : (cleanId.startsWith('10.') ? normalizeDoi(cleanId) : '');
+    return withConnectorResilience({
+      id: 'osti',
+      cache,
+      cacheKey: `osti:o:${cleanId}`,
+      ttlMs: 10 * 60_000,
+      asRecord: true,
+      signal,
+      fetcher: async () => {
+        let r = null;
+        if (!directDoi) {
+          if (!/^\d+$/.test(cleanId)) throw Object.assign(new Error('معرّف OSTI غير صالح.'), { status: 400 });
+          const { data } = await fetchJsonSafe(`${base}/${encodeURIComponent(cleanId)}`, {
+            headers: { Accept: 'application/json' },
+          }, { label: 'OSTI.GOV', signal });
+          r = Array.isArray(data) ? data[0] : data;
+          if (!r) throw Object.assign(new Error('لم يُعثر على سجل OSTI.'), { status: 404 });
+        }
+        const ostiId = String(r?.osti_id || (directDoi ? '' : cleanId)).trim();
+        const doi = directDoi || normalizeDoi(r?.doi);
+        const url = doi ? `https://doi.org/${doi}` : (/^\d+$/.test(ostiId) ? `https://www.osti.gov/biblio/${ostiId}` : null);
+        const title = stripHtmlAndXml(r?.title || directDoi || cleanId);
+        const desc = stripHtmlAndXml(r?.description || '');
+        const year = String(r?.publication_date || r?.entry_date || '').slice(0, 4);
+        const resolved = doi ? await resolveFullTextByDoi(doi, { cache, signal }) : { found: false };
+        const bodyText = resolved?.found ? resolved.text : (desc || `${title}${year ? ` (${year})` : ''}.`);
+        return {
+          id: `osti:${ostiId || cleanId}`,
+          recordId: cleanId,
+          serverId: 'osti',
+          serverNameAr: 'OSTI.GOV',
+          title,
+          originalTitle: title,
+          author: formatAuthors(r?.authors || [], 8),
+          year,
+          venue: r?.product_type || 'OSTI.GOV',
+          lang: 'en',
+          text: bodyText,
+          originalText: bodyText,
+          contentDepth: resolved?.found ? 'full_text' : 'abstract_only',
+          ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
+          footnotes: doiFullTextNote(resolved),
+          metadata: { ostiId, doi },
+          citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [OSTI_URL_RE, DOI_RE]),
+        };
       },
     });
   },
@@ -315,6 +450,7 @@ export const pubchemConnector = {
             text,
             openAccess: true,
             canOpenFull: false,
+            contentDepth: 'structured_record',
             identifiers: { cid, formula: p.MolecularFormula || '' },
             citation: buildCitationMarkdown(`${title} (CID:${cid})`, url, [PUBCHEM_URL_RE]),
           });
@@ -377,6 +513,7 @@ export const gbifConnector = {
             text,
             openAccess: true,
             canOpenFull: false,
+            contentDepth: 'structured_record',
             identifiers: { gbifKey: key },
             citation: buildCitationMarkdown(title.slice(0, 60), url, [GBIF_URL_RE]),
           });
@@ -396,11 +533,11 @@ export const usgsConnector = {
   needsKey: false,
   envKeyName: null,
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح (USGS Publications Warehouse)',
+  rateLimitNote: 'مجاني بلا مفتاح — منشورات المسح الجيولوجي مع حلّ DOI عند توفره',
   allowedCitationPatterns: [USGS_URL_RE, DOI_RE],
-  supportsOpen: false,
+  supportsOpen: true,
   supportedFilters: ['difficulty'],
-  systemGuidance: 'لـ USGS: منشورات المسح الجيولوجي الأمريكي لعلوم الأرض والزلازل والمياه والمناخ.',
+  systemGuidance: 'لـ USGS: منشورات المسح الجيولوجي الأمريكي لعلوم الأرض والزلازل والمياه والمناخ. استخدم academic_open عند توفر DOI.',
   async search({ query, limit = 5, signal, cache }) {
     const base = resolveConnectorBaseUrl('USGS_API_URL', 'https://pubs.usgs.gov/pubs-services/publication/');
     const maxRows = Math.min(Math.max(Number(limit) || 5, 1), 8);
@@ -436,12 +573,70 @@ export const usgsConnector = {
             lang: 'en',
             text: (abstract || `${title}${year ? ` (${year})` : ''}.`).slice(0, 1400),
             openAccess: true,
-            canOpenFull: false,
+            canOpenFull: Boolean(doi),
+            contentDepth: 'abstract_only',
             identifiers: { indexId, doi },
             citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: Number(data?.recordCount || items.length) };
+      },
+    });
+  },
+  async open({ id, signal, cache }) {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) throw Object.assign(new Error('معرّف منشور USGS غير صالح.'), { status: 400 });
+    const base = resolveConnectorBaseUrl('USGS_API_URL', 'https://pubs.usgs.gov/pubs-services/publication/');
+    const directDoi = cleanId.toLowerCase().startsWith('doi:')
+      ? normalizeDoi(cleanId.slice(4))
+      : (cleanId.startsWith('10.') ? normalizeDoi(cleanId) : '');
+    return withConnectorResilience({
+      id: 'usgs',
+      cache,
+      cacheKey: `usgs:o:${cleanId}`,
+      ttlMs: 10 * 60_000,
+      asRecord: true,
+      signal,
+      fetcher: async () => {
+        let r = null;
+        if (!directDoi) {
+          if (!/^[A-Za-z0-9._-]{2,80}$/.test(cleanId)) {
+            throw Object.assign(new Error('معرّف منشور USGS غير صالح.'), { status: 400 });
+          }
+          const singleUrl = `${base.replace(/\/$/, '')}/${encodeURIComponent(cleanId)}`;
+          const { data } = await fetchJsonSafe(singleUrl, {}, { label: 'USGS', signal }).catch(() => ({ data: null }));
+          r = data?.records?.[0] || data || null;
+          if (!r || (!r.title && !r.indexId && !r.id)) {
+            throw Object.assign(new Error('لم يُعثر على منشور USGS.'), { status: 404 });
+          }
+        }
+        const indexId = String(r?.indexId || r?.id || (directDoi ? '' : cleanId)).trim();
+        const doi = directDoi || normalizeDoi(r?.doi);
+        const url = doi ? `https://doi.org/${doi}` : (/^[A-Za-z0-9._-]+$/.test(indexId) ? `https://pubs.usgs.gov/publication/${indexId}` : null);
+        const title = stripHtmlAndXml(r?.title || r?.text || directDoi || cleanId);
+        const abstract = stripHtmlAndXml(r?.docAbstract || '');
+        const year = String(r?.publicationYear || '');
+        const resolved = doi ? await resolveFullTextByDoi(doi, { cache, signal }) : { found: false };
+        const bodyText = resolved?.found ? resolved.text : (abstract || `${title}${year ? ` (${year})` : ''}.`);
+        return {
+          id: `usgs:${indexId || cleanId}`,
+          recordId: cleanId,
+          serverId: 'usgs',
+          serverNameAr: 'USGS',
+          title,
+          originalTitle: title,
+          author: 'U.S. Geological Survey',
+          year,
+          venue: r?.publicationType?.text || 'USGS Publication',
+          lang: 'en',
+          text: bodyText,
+          originalText: bodyText,
+          contentDepth: resolved?.found ? 'full_text' : 'abstract_only',
+          ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
+          footnotes: doiFullTextNote(resolved),
+          metadata: { indexId, doi },
+          citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
+        };
       },
     });
   },

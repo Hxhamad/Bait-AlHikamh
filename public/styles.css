@@ -2022,6 +2022,22 @@ code {
   border-radius: var(--radius-sm);
 }
 
+.ev-depth-badge {
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border: 1px dashed var(--ink);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.ev-depth-badge.full {
+  border-style: solid;
+  background: var(--ink);
+  color: var(--paper);
+}
+
 .ev-meta-line {
   margin: -6px 0 10px;
   font-size: 0.9rem;

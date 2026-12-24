@@ -473,6 +473,7 @@ export function normalizeFindResponse(structured) {
       citation: cit,
       navigation: s.navigation || {},
       sourceType: 'opened',
+      contentDepth: 'full_text',
     };
   });
 
