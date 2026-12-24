@@ -454,6 +454,57 @@ function isLikelyInlineLatex(expr) {
   return /[A-Za-z\\=^_<>±×·≤≥≠≈→←]/.test(t);
 }
 
+function splitMarkdownTableRow(line) {
+  let s = String(line || '').trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  const cells = [];
+  let current = '';
+  let inCode = false;
+  let inDollarMath = false;
+  let inParenMath = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const prev = i > 0 ? s[i - 1] : '';
+    const next = i + 1 < s.length ? s[i + 1] : '';
+    if (ch === '\\' && next === '(' && !inCode) {
+      inParenMath = true;
+      current += ch;
+      continue;
+    }
+    if (ch === '\\' && next === ')' && inParenMath && !inCode) {
+      inParenMath = false;
+      current += ch;
+      continue;
+    }
+    if (ch === '`' && prev !== '\\' && !inDollarMath && !inParenMath) {
+      inCode = !inCode;
+      current += ch;
+      continue;
+    }
+    if (ch === '$' && prev !== '\\' && !inCode && !inParenMath) {
+      inDollarMath = !inDollarMath;
+      current += ch;
+      continue;
+    }
+    if (ch === '|' && prev !== '\\' && !inCode && !inDollarMath && !inParenMath) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isMarkdownTableSeparator(line) {
+  const trimmed = String(line || '').trim();
+  if (!trimmed.includes('|') || !/^\|?[\s:|-]+\|?$/.test(trimmed)) return false;
+  const cells = splitMarkdownTableRow(trimmed);
+  return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
 function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
   let escapedDoc = escapeHtml(md || '');
   const mathBlocks = [];
@@ -516,8 +567,8 @@ function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
     return s;
   };
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
     if (!line) {
       if (inList) { html.push('</ul>'); inList = false; }
       continue;
@@ -528,15 +579,43 @@ function renderSafeMarkdown(md, verifiedUrlsSet, evidenceByUrl = new Map()) {
       html.push(`<div class="math-block" dir="ltr">${mathBlocks[Number(mbMatch[1])] || ''}</div>`);
       continue;
     }
+    const nextLine = i + 1 < lines.length ? lines[i + 1].trim() : '';
+    if (line.includes('|') && nextLine && isMarkdownTableSeparator(nextLine)) {
+      const headers = splitMarkdownTableRow(line);
+      if (headers.length >= 2) {
+        if (inList) { html.push('</ul>'); inList = false; }
+        const bodyRows = [];
+        let r = i + 2;
+        while (r < lines.length) {
+          const rLine = lines[r].trim();
+          if (!rLine || /^\x00MATHBLK_(\d+)\x00$/.test(rLine) || !rLine.includes('|')) break;
+          const rawCells = splitMarkdownTableRow(rLine);
+          const cells = rawCells.slice(0, headers.length);
+          if (rawCells.length > headers.length) {
+            cells[headers.length - 1] = rawCells.slice(headers.length - 1).join(' | ');
+          }
+          while (cells.length < headers.length) cells.push('');
+          bodyRows.push(cells);
+          r += 1;
+        }
+        const theadHtml = `<thead><tr>${headers.map((h) => `<th>${inline(h)}</th>`).join('')}</tr></thead>`;
+        const tbodyHtml = bodyRows.length
+          ? `<tbody>${bodyRows.map((row) => `<tr>${row.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`
+          : '';
+        html.push(`<div class="md-table-wrap"><table class="md-table">${theadHtml}${tbodyHtml}</table></div>`);
+        i = r - 1;
+        continue;
+      }
+    }
     if (line.startsWith('&gt; ')) {
       if (inList) { html.push('</ul>'); inList = false; }
       html.push(`<blockquote>${inline(line.slice(5))}</blockquote>`);
     } else if (/^[-*•]\s+/.test(line) || /^[٠-٩\d]+[).]\s+/.test(line)) {
       if (!inList) { html.push('<ul>'); inList = true; }
       html.push(`<li>${inline(line.replace(/^([-*•]|[٠-٩\d]+[).])\s+/, ''))}</li>`);
-    } else if (/^#{1,3}\s+/.test(line)) {
+    } else if (/^#{1,6}\s+/.test(line)) {
       if (inList) { html.push('</ul>'); inList = false; }
-      html.push(`<p><strong>${inline(line.replace(/^#{1,3}\s+/, ''))}</strong></p>`);
+      html.push(`<p><strong>${inline(line.replace(/^#{1,6}\s+/, ''))}</strong></p>`);
     } else {
       if (inList) { html.push('</ul>'); inList = false; }
       html.push(`<p>${inline(line)}</p>`);
@@ -661,6 +740,48 @@ function getCurrentSession() {
   return state.sessions.find((s) => s.id === state.currentSessionId) || null;
 }
 
+function selectTurnMemorySources(turn, maxCount = 6) {
+  const evidence = Array.isArray(turn?.evidenceSources) ? turn.evidenceSources : [];
+  if (!evidence.length) return [];
+  const answerText = String(turn?.answer || turn?.reply || '');
+  const citedUrls = new Set();
+  replaceMarkdownLinksBalanced(answerText, (_label, rawUrl) => {
+    const dec = String(rawUrl || '').replace(/&amp;/g, '&').trim();
+    if (dec) {
+      citedUrls.add(dec);
+      citedUrls.add(encodeUrlParensClient(dec));
+    }
+    return '';
+  });
+
+  const seen = new Set();
+  const cited = [];
+  const uncited = [];
+  for (const ev of evidence) {
+    if (!ev || typeof ev !== 'object') continue;
+    const serverId = String(ev.serverId || '').slice(0, 40);
+    const recordId = String(ev.recordId || (ev.book_id && ev.page_id ? `${ev.book_id}:${ev.page_id}` : '')).slice(0, 120);
+    const title = String(ev.originalTitle || ev.title || '').slice(0, 140);
+    if (!serverId && !recordId && !title) continue;
+    const dedupKey = `${serverId}:${recordId || title}`.toLowerCase();
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    const handle = { serverId, recordId, title };
+    const citUrl = String(ev.citation?.url || '').trim();
+    const altUrls = Array.isArray(ev.alternateUrls) ? ev.alternateUrls : [];
+    const urlMatched = (citUrl && (citedUrls.has(citUrl) || citedUrls.has(encodeUrlParensClient(citUrl))))
+      || altUrls.some((u) => {
+        const s = String(u || '').trim();
+        return s && (citedUrls.has(s) || citedUrls.has(encodeUrlParensClient(s)));
+      });
+    const idMatched = recordId.length >= 5 && answerText.includes(recordId);
+    if (urlMatched || idMatched) cited.push(handle);
+    else uncited.push(handle);
+  }
+  return cited.length ? cited.slice(0, maxCount) : uncited.slice(0, 4);
+}
+
 function buildConversationMemoryPayload() {
   const sess = getCurrentSession();
   if (!sess || !Array.isArray(sess.turns)) {
@@ -674,24 +795,17 @@ function buildConversationMemoryPayload() {
   for (let i = startIdx; i < sess.turns.length; i++) {
     const t = sess.turns[i];
     if (!t || t.error || t.mode === 'greeting' || !t.question || !(t.answer || t.reply)) continue;
-    const sources = Array.isArray(t.evidenceSources)
-      ? t.evidenceSources.slice(0, 6).map((ev) => ({
-        serverId: String(ev.serverId || '').slice(0, 40),
-        recordId: String(ev.recordId || (ev.book_id && ev.page_id ? `${ev.book_id}:${ev.page_id}` : '')).slice(0, 120),
-        title: String(ev.originalTitle || ev.title || '').slice(0, 140),
-      })).filter((s) => s.serverId || s.recordId || s.title)
-      : [];
     validTurns.push({
       turnIndex: i,
       question: String(t.question).trim().slice(0, 600),
       answer: stripMarkdownUrlsClient(t.answer || t.reply).slice(0, 1600),
-      sources,
+      sources: selectTurnMemorySources(t, 6),
     });
   }
   return {
     history: validTurns.slice(-8),
     sessionMemory: baseMemory?.summary
-      ? { summary: String(baseMemory.summary).slice(0, 2000), summarizedUpTo: startIdx }
+      ? { summary: String(baseMemory.summary).slice(0, 3200), summarizedUpTo: startIdx }
       : null,
   };
 }

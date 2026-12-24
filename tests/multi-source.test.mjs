@@ -12,7 +12,7 @@ import { getLlmConfig, getServerConfig, getTranslationConfig } from '../src/core
 import { getSmallTalkReply } from '../src/core/arabic.mjs';
 import { createLruCache } from '../src/core/cache.mjs';
 import { sanitizeErrorText } from '../src/core/http-utils.mjs';
-import { sanitizeMemoryPayload } from '../src/core/memory.mjs';
+import { sanitizeMemoryPayload, shouldCompactMemory, trimSummarySafely } from '../src/core/memory.mjs';
 import {
   getSpecializationById,
   ISCED_SPECIALIZATIONS,
@@ -365,11 +365,13 @@ async function handleMockRequest(req, res) {
         const summary = [
           '١. الموضوع الرئيس ومسار البحث',
           'دراسة الثقوب البيضاء والانتقال الكمومي من الثقب الأسود.',
-          '٢. الكيانات والمصطلحات المفتاحية',
-          'White Holes، المفردة r = 0، معادلة أينشتاين.',
-          '٣. مقابض المصادر السابقة',
+          '٢. قيود المستخدم وتفضيلات الأسلوب',
+          'التمييز الصريح بين البنية النظرية الرياضية والأثر الرصدي المحتمل.',
+          '٣. أبرز الكيانات والمصطلحات والمعادلات',
+          'White Holes، المفردة r = 0، معادلة أينشتاين، باردين (Bardeen).',
+          '٤. مقابض المصادر المحورية',
           'arxiv:1811.06683v2',
-          '٤. النقاط المغطّاة والأسئلة المفتوحة',
+          '٥. النقاط المغطّاة والأسئلة المفتوحة',
           'تفصيل المعادلات الرياضية.',
         ].join('\n');
         return sendJson(res, { choices: [{ message: { role: 'assistant', content: summary } }] });
@@ -1260,8 +1262,8 @@ test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
   assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3'], `styles.css must use strictly #F4EFE3 and #151412, found: ${hexColors.join(', ')}`);
 
-  assert.match(html, /\/styles\.css\?v=20270102/);
-  assert.match(html, /\/app\.js\?v=20270102/);
+  assert.match(html, /\/styles\.css\?v=20270103/);
+  assert.match(html, /\/app\.js\?v=20270103/);
 });
 
 test('memory: sanitizeMemoryPayload strips XML tags, strips Markdown URLs, and enforces caps', () => {
@@ -1276,7 +1278,7 @@ test('memory: sanitizeMemoryPayload strips XML tags, strips Markdown URLs, and e
     })),
   }));
   const rawMemory = {
-    summary: `ملخص <session_memory> [مرجع](https://arxiv.org/abs/1811.06683v2) https://evil.example/raw ${'م'.repeat(2200)}`,
+    summary: `ملخص <session_memory> [مرجع](https://arxiv.org/abs/1811.06683v2) https://evil.example/raw ${'م'.repeat(3500)}`,
     summarizedUpTo: 4,
   };
 
@@ -1292,7 +1294,7 @@ test('memory: sanitizeMemoryPayload strips XML tags, strips Markdown URLs, and e
   assert.doesNotMatch(clean.history[0].answer, /<external_source_data/i);
   assert.doesNotMatch(clean.history[0].sources[0].recordId, /<\/conversation_history>/i);
   assert.doesNotMatch(clean.history[0].sources[0].title, /https?:\/\//i);
-  assert.ok(clean.sessionMemory.summary.length <= 2000);
+  assert.ok(clean.sessionMemory.summary.length <= 3200);
   assert.doesNotMatch(clean.sessionMemory.summary, /https?:\/\//i);
   assert.doesNotMatch(clean.sessionMemory.summary, /<session_memory>/i);
   assert.equal(clean.sessionMemory.summarizedUpTo, 4);
@@ -1355,12 +1357,22 @@ test('memory: follow-up turn preserves static system prompt, injects history bef
 });
 
 test('memory: rolling compaction triggers at 5 turns (hysteresis), uses minimal for meta and none for deepseek, merges prior summary, and degrades gracefully', async () => {
+  // Regression guard: 4 full-size (~1680-char) turns (~6720 chars) must stay inside hysteresis buffer
+  const fourLongTurns = Array.from({ length: 4 }, (_, i) => ({
+    turnIndex: i,
+    question: `سؤال مطوّل ${i} ${'س'.repeat(70)}`,
+    answer: 'إ'.repeat(1600),
+    sources: [{ serverId: 'arxiv', recordId: `1811.0668${i}v1`, title: `Long Note ${i}` }],
+  }));
+  assert.equal(shouldCompactMemory(fourLongTurns), false, '4 full-size turns (~6720 chars) must not trigger per-turn compaction');
+
   const fiveTurns = Array.from({ length: 5 }, (_, i) => ({
     turnIndex: i,
     question: `سؤال سابق رقم ${i}`,
     answer: `إجابة موجزة رقم ${i} عن الثقوب البيضاء.`,
     sources: [{ serverId: 'arxiv', recordId: `1811.0668${i}v1`, title: `White Hole Note ${i}` }],
   }));
+  assert.equal(shouldCompactMemory(fiveTurns), true);
 
   // 1) Meta: < 5 turns stays below trigger (hysteresis); 5 turns triggers compaction with minimal effort
   llmMode = 'memory_compaction';
@@ -1369,7 +1381,7 @@ test('memory: rolling compaction triggers at 5 turns (hysteresis), uses minimal 
   try {
     const belowStart = await request(appMetaPort, '/api/research/jobs', {
       headers: accessHeaders,
-      body: { question: 'متابعة مبكرة', options: { serverIds: ['europepmc'] }, history: fiveTurns.slice(0, 4) },
+      body: { question: 'متابعة مبكرة', options: { serverIds: ['europepmc'] }, history: fourLongTurns },
     });
     assert.equal(belowStart.status, 202);
     const belowJob = await pollJob(appMetaPort, JSON.parse(belowStart.body).jobId);
@@ -1392,7 +1404,7 @@ test('memory: rolling compaction triggers at 5 turns (hysteresis), uses minimal 
     assert.equal(capturedCompactionPayloads.length, 1);
     assert.equal(capturedCompactionPayloads[0].reasoning_effort, 'minimal');
     assert.equal('temperature' in capturedCompactionPayloads[0], false);
-    assert.equal(capturedCompactionPayloads[0].max_completion_tokens, 1024);
+    assert.equal(capturedCompactionPayloads[0].max_completion_tokens, 1400);
     assert.match(capturedCompactionPayloads[0].messages[1].content, /<session_memory>/);
     assert.ok(metaJob.result.sessionMemory?.summary);
     assert.equal(metaJob.result.sessionMemory.summarizedUpTo, 2);
@@ -1433,6 +1445,37 @@ test('memory: rolling compaction triggers at 5 turns (hysteresis), uses minimal 
   }
 });
 
+test('memory: trimSummarySafely preserves all 5 sections cleanly without cutting mid-arXiv ID or losing user constraints', () => {
+  const bloatedEntities = Array.from(
+    { length: 45 },
+    (_, i) => `مصطلح علمي مطوّل رقم ${i} (Detailed Scientific Term ${i} with context)`,
+  ).join('؛ ');
+  const summary = [
+    '١. الموضوع الرئيس ومسار البحث',
+    'دراسة الثقوب البيضاء بوصفها حلولًا معكوسة زمنيًا للثقوب السوداء في النسبية العامة مع تتبّع فرضية الانتقال الكمومي.',
+    '٢. قيود المستخدم وتفضيلات الأسلوب',
+    'التمييز الصريح بين البنية الرياضية النظرية المحضة والأثر الرصدي الفلكي المحتمل والمحاكاة التناظرية المختبرية.',
+    '٣. أبرز الكيانات والمصطلحات والمعادلات',
+    bloatedEntities,
+    '٤. مقابض المصادر المحورية',
+    'arXiv:0704.1746v4؛ arXiv:1811.06683v2؛ arXiv:2205.13556v1؛ arXiv:2603.22516v1؛ arXiv:2308.10746v2',
+    '٥. النقاط المغطّاة والأسئلة المفتوحة',
+    'تم تحديد موضع تضخّم الكتلة عند الأفق الداخلي؛ ويبقى الرصد الفلكي مفتوحًا.',
+  ].join('\n');
+
+  assert.ok(summary.length > 3500);
+  const trimmed = trimSummarySafely(summary, 3200);
+  assert.ok(trimmed.length <= 3200);
+  for (const h of ['١.', '٢.', '٣.', '٤.', '٥.']) {
+    assert.ok(trimmed.includes(h), `heading ${h} must be preserved`);
+  }
+  assert.ok(trimmed.includes('التمييز الصريح بين البنية الرياضية النظرية المحضة والأثر الرصدي الفلكي المحتمل والمحاكاة التناظرية المختبرية.'));
+  for (const id of ['arXiv:0704.1746v4', 'arXiv:1811.06683v2', 'arXiv:2205.13556v1', 'arXiv:2603.22516v1', 'arXiv:2308.10746v2']) {
+    assert.ok(trimmed.includes(id), `source handle ${id} must remain intact`);
+  }
+  assert.doesNotMatch(trimmed, /arXiv:\d{1,3}$/);
+});
+
 test('math: formatLatexMathToSafeHtml and renderSafeMarkdown render formulas safely, keep currency untouched, and render blockquotes', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const startIdx = js.indexOf('function encodeUrlParensClient(url)');
@@ -1470,4 +1513,65 @@ test('math: formatLatexMathToSafeHtml and renderSafeMarkdown render formulas saf
   assert.match(out, /<blockquote>اقتباس موثّق <a href="https:\/\/arxiv\.org\/abs\/0704\.1746v4"/);
   assert.doesNotMatch(out, /<script>/i);
   assert.doesNotMatch(out, /\bstyle\s*=/i);
+});
+
+test('markdown & memory handles: renderSafeMarkdown renders pipe tables (including inline |math| and citations) and H4-H6, and selectTurnMemorySources filters to cited handles', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const startIdx = js.indexOf('function encodeUrlParensClient(url)');
+  const endIdx = js.indexOf('let toastTimer = null;');
+  const selStart = js.indexOf('function selectTurnMemorySources(turn');
+  const selEnd = js.indexOf('function buildConversationMemoryPayload()');
+  assert.ok(startIdx > 0 && endIdx > startIdx && selStart > 0 && selEnd > selStart);
+
+  const escapeHtml = (s) => String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  const isUrlAllowedByServer = (u) => /^https:\/\/arxiv\.org\//.test(u);
+  const ctx = runInNewContext(
+    `${js.slice(startIdx, endIdx)}\n${js.slice(selStart, selEnd)}\n({ renderSafeMarkdown, selectTurnMemorySources })`,
+    { escapeHtml, isUrlAllowedByServer },
+  );
+
+  const sample = [
+    '#### عنوان رابع',
+    '##### عنوان خامس',
+    '###### عنوان سادس',
+    '| المحور | المعادلة | المصدر |',
+    '|---|---|---|',
+    '| الأفق الداخلي | $\\kappa_{-} = |f\'(r_{-})|$ | [Paper](https://arxiv.org/abs/0704.1746v4) |',
+    '| نموذج باردين | $r = 0$ | [Bardeen](https://arxiv.org/abs/1811.06683v2) |',
+  ].join('\n');
+  const verified = new Set(['https://arxiv.org/abs/0704.1746v4', 'https://arxiv.org/abs/1811.06683v2']);
+  const out = ctx.renderSafeMarkdown(sample, verified, new Map());
+
+  assert.match(out, /<p><strong>عنوان رابع<\/strong><\/p>/);
+  assert.match(out, /<p><strong>عنوان خامس<\/strong><\/p>/);
+  assert.match(out, /<p><strong>عنوان سادس<\/strong><\/p>/);
+  assert.doesNotMatch(out, /#{4,6}\s/);
+  assert.match(out, /<div class="md-table-wrap"><table class="md-table"><thead><tr><th>المحور<\/th><th>المعادلة<\/th><th>المصدر<\/th><\/tr><\/thead><tbody>/);
+  assert.match(out, /<td><span class="math-inline" dir="ltr">κ<sub>-<\/sub> = \|f&#39;\(r<sub>-<\/sub>\)\|<\/span><\/td>/);
+  assert.match(out, /<td><a href="https:\/\/arxiv\.org\/abs\/0704\.1746v4" class="cite-link"/);
+  assert.doesNotMatch(out, /\bstyle\s*=/i);
+
+  const evidenceSources = [
+    { serverId: 'arxiv', recordId: '0903.4424v1', title: 'Noise 1', citation: { url: 'https://arxiv.org/abs/0903.4424v1' } },
+    { serverId: 'arxiv', recordId: '0704.1746v4', title: 'Tunnelling', citation: { url: 'https://arxiv.org/abs/0704.1746v4' } },
+    { serverId: 'arxiv', recordId: '1412.1173v1', title: 'Noise 2', citation: { url: 'https://arxiv.org/abs/1412.1173v1' } },
+    { serverId: 'arxiv', recordId: '1811.06683v2', title: 'Bardeen', citation: { url: 'https://arxiv.org/abs/1811.06683v2' } },
+    { serverId: 'arxiv', recordId: '1902.06612v1', title: 'Noise 3', citation: { url: 'https://arxiv.org/abs/1902.06612v1' } },
+  ];
+  const citedSelected = ctx.selectTurnMemorySources({
+    answer: 'انظر [Tunnelling](https://arxiv.org/abs/0704.1746v4) ودراسة arXiv:1811.06683v2.',
+    evidenceSources,
+  }, 6);
+  assert.deepEqual(Array.from(citedSelected, (s) => s.recordId), ['0704.1746v4', '1811.06683v2']);
+
+  const fallbackSelected = ctx.selectTurnMemorySources({
+    answer: 'ملخص عام بدون روابط.',
+    evidenceSources,
+  }, 6);
+  assert.equal(fallbackSelected.length, 4);
 });
