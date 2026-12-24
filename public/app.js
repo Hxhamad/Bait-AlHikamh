@@ -1,6 +1,6 @@
 // ============================================================
 // بيت الحكمة — Client Application (Vanilla ES Module)
-// Citation-verified Arabic academic research across 21 ISCED-F domains
+// Citation-verified Arabic academic research across 10 ISCED-F academic hubs
 // ============================================================
 
 const STORAGE_KEY = 'shamela_quiet_sessions_v1';
@@ -12,6 +12,8 @@ const RESEARCH_POLL_RETRIES = 2;
 const RESEARCH_REQUEST_TIMEOUT_MS = 10_000;
 const RESEARCH_TIMEOUT_MS = 120_000;
 const RESEARCH_TIMEOUT_MESSAGE = 'انتهت مهلة البحث. أعد المحاولة بعد لحظات.';
+const DEFAULT_SPECIALIZATION = 'hub-education-general';
+const DEFAULT_ACADEMIC_DISCLAIMER = 'أداة بحث أكاديمي موثّقة بالقراءة فقط · راجع المصدر الأصلي وتحقق من السياق والأرقام قبل الاعتماد العلمي';
 const DEFAULT_SHAMELA_DISCLAIMER = 'أدوات الشاملة وسيلة للبحث والتوثيق لا للفتوى · افتح صفحة المصدر وتحقق من السياق قبل الاعتماد';
 const DEFAULT_SHAMELA_PATTERN = /^https?:\/\/shamela\.ws\/book\/\d+\/\d+$/;
 
@@ -20,7 +22,8 @@ const state = {
   readSize: 21,
   field: 'body', // 'body' | 'footnotes'
   scopeMode: 'domain', // 'domain' | 'custom'
-  specialization: '',
+  specialization: DEFAULT_SPECIALIZATION,
+  explicitShamelaDefault: false,
   customServerIds: [],
   customStacks: [],
   activeCustomStackName: '',
@@ -651,7 +654,16 @@ function loadPrefs() {
     if (p.theme === 'dark' || p.theme === 'light') state.theme = p.theme;
     if (Number.isFinite(p.readSize)) state.readSize = Math.min(28, Math.max(16, p.readSize));
     if (p.scopeMode === 'custom' || p.scopeMode === 'domain') state.scopeMode = p.scopeMode;
-    if (typeof p.specialization === 'string') state.specialization = p.specialization;
+    if (typeof p.specialization === 'string' && p.specialization) {
+      state.specialization = p.specialization;
+      state.explicitShamelaDefault = false;
+    } else if (p.specialization === '' && p.explicitShamelaDefault === true) {
+      state.specialization = '';
+      state.explicitShamelaDefault = true;
+    } else {
+      state.specialization = DEFAULT_SPECIALIZATION;
+      state.explicitShamelaDefault = false;
+    }
     if (Array.isArray(p.customServerIds)) {
       state.customServerIds = p.customServerIds.filter((x) => typeof x === 'string').slice(0, state.maxActiveServers);
     }
@@ -672,6 +684,7 @@ function savePrefs() {
       readSize: state.readSize,
       scopeMode: state.scopeMode,
       specialization: state.specialization,
+      explicitShamelaDefault: state.explicitShamelaDefault,
       customServerIds: state.customServerIds,
       customStacks: state.customStacks,
       activeCustomStackName: state.activeCustomStackName,
@@ -680,9 +693,12 @@ function savePrefs() {
 }
 
 function applyPrefs() {
+  const uiScale = Number((0.76 + ((state.readSize - 16) / 12) * 0.44).toFixed(3));
   document.documentElement.setAttribute('data-theme', state.theme);
   document.documentElement.style.setProperty('--read-size', `${state.readSize}px`);
+  document.documentElement.style.setProperty('--ui-scale', String(uiScale));
   if (els.btnTheme) els.btnTheme.textContent = state.theme === 'dark' ? 'نهاري' : 'ليلي';
+  if (els.scopePanel && !els.scopePanel.hidden) updateScopePanelMaxHeight();
 }
 
 function loadSessions() {
@@ -927,12 +943,18 @@ function isShamelaActive() {
   return getActiveServerIds().includes('shamela');
 }
 
+function syncComposerDisclaimerVisibility() {
+  if (!els.composerDisclaimer) return;
+  els.composerDisclaimer.hidden = Boolean(els.welcomeView?.hidden);
+}
+
 function updateDisclaimer() {
   const spec = state.scopeMode === 'domain'
     ? state.specializations.find((s) => s.id === state.specialization)
     : null;
   if (spec?.disclaimerAr) {
     els.composerDisclaimer.textContent = spec.disclaimerAr;
+    syncComposerDisclaimerVisibility();
     return;
   }
   const ids = new Set(getActiveServerIds());
@@ -941,8 +963,9 @@ function updateDisclaimer() {
   } else if (ids.has('shamela') || ids.has('quran_mcp')) {
     els.composerDisclaimer.textContent = DEFAULT_SHAMELA_DISCLAIMER;
   } else {
-    els.composerDisclaimer.textContent = 'أداة بحث أكاديمي موثّقة بالقراءة فقط · راجع المصدر الأصلي وتحقق من السياق والأرقام قبل الاعتماد العلمي';
+    els.composerDisclaimer.textContent = DEFAULT_ACADEMIC_DISCLAIMER;
   }
+  syncComposerDisclaimerVisibility();
 }
 
 function renderDomainSummary() {
@@ -1138,19 +1161,31 @@ function renderActiveFilters() {
         renderCustomServersList();
       },
     });
-  } else if (state.specialization) {
+  } else if (state.specialization && state.specialization !== DEFAULT_SPECIALIZATION) {
     const spec = state.specializations.find((s) => s.id === state.specialization);
     if (spec) {
       chips.push({
         label: `المحور: ${spec.nameAr}`,
         clear: () => {
-          state.specialization = '';
-          els.specializationSelect.value = '';
+          state.specialization = DEFAULT_SPECIALIZATION;
+          state.explicitShamelaDefault = false;
+          els.specializationSelect.value = DEFAULT_SPECIALIZATION;
           savePrefs();
           renderDomainSummary();
         },
       });
     }
+  } else if (state.specialization === '') {
+    chips.push({
+      label: 'المصدر: المكتبة الشاملة فقط',
+      clear: () => {
+        state.specialization = DEFAULT_SPECIALIZATION;
+        state.explicitShamelaDefault = false;
+        els.specializationSelect.value = DEFAULT_SPECIALIZATION;
+        savePrefs();
+        renderDomainSummary();
+      },
+    });
   }
 
   if (isShamelaActive()) {
@@ -1241,7 +1276,7 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
 
   const labelRoot = Array.isArray(activeServers) && activeServers.length > 1
     ? `بحث في ${toArabicDigits(activeServers.length)} مصادر`
-    : (activeServers?.[0]?.nameAr ? `بحث في ${activeServers[0].nameAr}` : 'بحث في المكتبة الشاملة');
+    : (activeServers?.[0]?.nameAr ? `بحث في ${activeServers[0].nameAr}` : 'بحث في المصادر النشطة');
   const parts = [labelRoot];
   if (totalLatencyMs) parts.push(formatLatency(totalLatencyMs));
   if (totalOpened) parts.push(`${toArabicDigits(totalOpened)} سجلًا مفتوحًا`);
@@ -1698,6 +1733,7 @@ function renderCurrentSession() {
     els.messagesStream.hidden = true;
     els.messagesStream.innerHTML = '';
     renderSessionMemoryIndicator();
+    syncComposerDisclaimerVisibility();
     return;
   }
   els.welcomeView.hidden = true;
@@ -1707,6 +1743,7 @@ function renderCurrentSession() {
     els.messagesStream.appendChild(renderTurnElement(turn));
   }
   renderSessionMemoryIndicator();
+  syncComposerDisclaimerVisibility();
 }
 
 // ============================================================
@@ -2232,6 +2269,7 @@ function removePendingResearch(research) {
   if (!els.messagesStream.childElementCount) {
     els.welcomeView.hidden = false;
     els.messagesStream.hidden = true;
+    syncComposerDisclaimerVisibility();
   }
 }
 
@@ -2256,6 +2294,7 @@ async function handleSubmit(questionText) {
   const options = getOptions();
   els.welcomeView.hidden = true;
   els.messagesStream.hidden = false;
+  syncComposerDisclaimerVisibility();
 
   const uDiv = document.createElement('div');
   uDiv.className = 'turn-user';
@@ -2423,10 +2462,11 @@ async function initBootData() {
       ? `${toArabicDigits(hubsCount)} محاور بحثية — ${toArabicDigits(avail)} خادمًا متاحًا للقراءة فقط`
       : `${toArabicDigits(avail)} خادمًا متاحًا للقراءة فقط`;
   }
-  if (health?.shamela?.ok) {
-    els.connectionHint.textContent = `متصل بـ ${health.shamela.title || 'الشاملة'} و${toArabicDigits(health.availableServersCount || 0)} خادمًا · للقراءة فقط`;
-  } else if (health) {
-    els.connectionHint.textContent = 'تعذّر الوصول المؤقت إلى خادم الشاملة';
+  const availCount = health?.availableServersCount ?? state.servers.filter((s) => s.available).length;
+  if (health) {
+    els.connectionHint.textContent = availCount > 0
+      ? `متصل بـ ${toArabicDigits(availCount)} خادمًا أكاديميًا ومصدريًا · للقراءة فقط`
+      : 'لا تتوفر خوادم بحث نشطة حاليًا';
   } else {
     els.connectionHint.textContent = 'حالة الاتصال غير متاحة مؤقتًا';
   }
@@ -2444,13 +2484,24 @@ async function initBootData() {
     els.categorySelect.appendChild(opt);
   }
 
-  els.specializationSelect.innerHTML = '<option value="">الوضع الافتراضي: المكتبة الشاملة فقط</option>';
-  for (const sp of state.specializations) {
+  els.specializationSelect.innerHTML = '';
+  const orderedSpecs = [...state.specializations].sort((a, b) => {
+    if (a.id === DEFAULT_SPECIALIZATION) return -1;
+    if (b.id === DEFAULT_SPECIALIZATION) return 1;
+    return 0;
+  });
+  for (const sp of orderedSpecs) {
     const opt = document.createElement('option');
     opt.value = sp.id;
-    opt.textContent = `${sp.code} — ${sp.nameAr}`;
+    opt.textContent = sp.id === DEFAULT_SPECIALIZATION
+      ? `${sp.code} — ${sp.nameAr} (الافتراضي)`
+      : `${sp.code} — ${sp.nameAr}`;
     els.specializationSelect.appendChild(opt);
   }
+  const shamelaOnlyOpt = document.createElement('option');
+  shamelaOnlyOpt.value = '';
+  shamelaOnlyOpt.textContent = 'المكتبة الشاملة فقط (تراث ونصوص عربية)';
+  els.specializationSelect.appendChild(shamelaOnlyOpt);
 
   let prefsMigrated = false;
   if (state.specialization) {
@@ -2458,12 +2509,17 @@ async function initBootData() {
     if (state.specializations.some((s) => s.id === mappedSpec)) {
       if (mappedSpec !== state.specialization) prefsMigrated = true;
       state.specialization = mappedSpec;
-      els.specializationSelect.value = mappedSpec;
+      state.explicitShamelaDefault = false;
     } else {
-      state.specialization = '';
+      state.specialization = DEFAULT_SPECIALIZATION;
+      state.explicitShamelaDefault = false;
       prefsMigrated = true;
     }
+  } else if (!state.explicitShamelaDefault) {
+    state.specialization = DEFAULT_SPECIALIZATION;
+    prefsMigrated = true;
   }
+  els.specializationSelect.value = state.specialization;
 
   if (state.servers.length) {
     const migrateIds = (ids) => {
@@ -2587,6 +2643,7 @@ function wireEvents() {
       if (specId && state.specializations.some((s) => s.id === specId)) {
         state.scopeMode = 'domain';
         state.specialization = specId;
+        state.explicitShamelaDefault = false;
         els.specializationSelect.value = specId;
         savePrefs();
         switchScopeTab('domain');
@@ -2625,6 +2682,7 @@ function wireEvents() {
 
   els.specializationSelect.addEventListener('change', () => {
     state.specialization = els.specializationSelect.value;
+    state.explicitShamelaDefault = state.specialization === '';
     savePrefs();
     renderActiveFilters();
   });
@@ -2655,10 +2713,11 @@ function wireEvents() {
   });
 
   els.btnResetScope.addEventListener('click', () => {
-    state.specialization = '';
+    state.specialization = DEFAULT_SPECIALIZATION;
+    state.explicitShamelaDefault = false;
     state.customServerIds = [];
     state.activeCustomStackName = '';
-    els.specializationSelect.value = '';
+    els.specializationSelect.value = DEFAULT_SPECIALIZATION;
     els.categorySelect.value = '';
     els.difficultySelect.value = 'auto';
     els.authorInput.value = '';

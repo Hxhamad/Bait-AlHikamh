@@ -46,6 +46,7 @@
   --text-caption: 0.9rem;
 
   --read-size: 21px;
+  --ui-scale: 0.943;
   --read-leading: 1.95;
   --body-leading: 1.72;
   --measure: 760px;
@@ -54,7 +55,7 @@
   --radius-sm: 2px;
   --radius-md: 4px;
 
-  --topbar-h: 68px;
+  --topbar-h: clamp(44px, calc(58px * var(--ui-scale)), 72px);
   --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light;
 }
@@ -328,8 +329,8 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 clamp(16px, 3.5vw, 36px);
+  gap: clamp(6px, calc(12px * var(--ui-scale)), 18px);
+  padding: 0 clamp(14px, 3vw, 32px);
   border-bottom: 1px solid var(--ink);
   transition: opacity 220ms var(--ease-calm);
   z-index: 15;
@@ -338,7 +339,7 @@ code {
 .topbar-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: clamp(5px, calc(9px * var(--ui-scale)), 12px);
   min-width: 0;
 }
 
@@ -349,7 +350,7 @@ code {
 .topbar-actions {
   justify-content: flex-end;
   flex-shrink: 0;
-  gap: 6px;
+  gap: clamp(4px, calc(6px * var(--ui-scale)), 8px);
 }
 
 /* Brand Name — Plain Text Only, Zero Logo/Symbol */
@@ -368,7 +369,7 @@ code {
   text-decoration-thickness: 1px;
 }
 .brand-name {
-  font-size: 1.52rem;
+  font-size: clamp(1.1rem, calc(1.42rem * var(--ui-scale)), 1.72rem);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: 0;
@@ -380,17 +381,17 @@ code {
 .site-nav {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: clamp(2px, calc(5px * var(--ui-scale)), 8px);
 }
 .nav-link {
   display: inline-flex;
   align-items: center;
-  padding: 4px 11px;
+  padding: clamp(2px, calc(4px * var(--ui-scale)), 6px) clamp(6px, calc(10px * var(--ui-scale)), 14px);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background-color: transparent;
   color: var(--ink);
-  font-size: var(--text-sm);
+  font-size: clamp(0.78rem, calc(0.94rem * var(--ui-scale)), 1.12rem);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -413,12 +414,12 @@ code {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 9px;
+  padding: clamp(2px, calc(3px * var(--ui-scale)), 5px) clamp(5px, calc(8px * var(--ui-scale)), 12px);
   border-radius: var(--radius-sm);
   border: 1px solid var(--ink-rule);
   background-color: transparent;
   color: var(--ink);
-  font-size: 0.88rem;
+  font-size: clamp(0.74rem, calc(0.86rem * var(--ui-scale)), 1.04rem);
   font-weight: 600;
   line-height: 1.3;
   cursor: pointer;
@@ -431,12 +432,17 @@ code {
   border-color: var(--ink);
 }
 
+.topbar-cta {
+  padding: clamp(2px, calc(4px * var(--ui-scale)), 6px) clamp(8px, calc(12px * var(--ui-scale)), 16px);
+  font-size: clamp(0.76rem, calc(0.9rem * var(--ui-scale)), 1.08rem);
+}
+
 .font-controls {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: clamp(2px, calc(4px * var(--ui-scale)), 6px);
   border-inline-end: 1px solid var(--ink-rule);
-  padding-inline-end: 8px;
+  padding-inline-end: clamp(4px, calc(8px * var(--ui-scale)), 10px);
   margin-inline-end: 2px;
 }
 
@@ -1241,7 +1247,7 @@ code {
    ============================================================ */
 .composer-dock {
   flex-shrink: 0;
-  padding: 12px clamp(14px, 3vw, 28px) 14px;
+  padding: clamp(5px, calc(8px * var(--ui-scale)), 12px) clamp(12px, 3vw, 24px) clamp(6px, calc(9px * var(--ui-scale)), 14px);
   border-top: 1px solid var(--ink);
   z-index: 8;
 }
@@ -1255,16 +1261,16 @@ code {
 .active-filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: clamp(4px, calc(6px * var(--ui-scale)), 8px);
+  margin-bottom: clamp(4px, calc(6px * var(--ui-scale)), 9px);
 }
 .filter-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.85rem;
+  font-size: clamp(0.74rem, calc(0.84rem * var(--ui-scale)), 1rem);
   font-weight: 600;
-  padding: 1px 10px;
+  padding: calc(1px * var(--ui-scale)) clamp(6px, calc(9px * var(--ui-scale)), 12px);
   border-radius: var(--radius-sm);
   border: 1px solid var(--ink);
   color: var(--ink);
@@ -1286,8 +1292,8 @@ code {
 .composer-box {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: clamp(3px, calc(5px * var(--ui-scale)), 8px);
+  padding: clamp(5px, calc(7px * var(--ui-scale)), 11px) clamp(10px, calc(12px * var(--ui-scale)), 16px);
   border-radius: var(--radius-sm);
   border: 1px solid var(--ink);
 }
@@ -1298,16 +1304,16 @@ code {
 
 .composer-box textarea {
   width: 100%;
-  min-height: 44px;
+  min-height: clamp(24px, calc(30px * var(--ui-scale)), 44px);
   border: 0;
   outline: none;
   resize: none;
   overflow-y: hidden;
-  padding: 2px 0;
+  padding: 1px 0;
   background-color: transparent;
-  font-size: 1.08rem;
-  line-height: 1.7;
-  max-height: 180px;
+  font-size: clamp(0.88rem, calc(1.04rem * var(--ui-scale)), 1.28rem);
+  line-height: 1.5;
+  max-height: clamp(120px, calc(160px * var(--ui-scale)), 210px);
   color: var(--ink);
 }
 .composer-box textarea::placeholder {
@@ -1319,14 +1325,21 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
+  gap: clamp(4px, calc(7px * var(--ui-scale)), 10px);
+  padding-top: clamp(4px, calc(6px * var(--ui-scale)), 9px);
   border-top: 1px solid var(--ink-hairline);
 }
 .composer-controls {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: clamp(4px, calc(6px * var(--ui-scale)), 8px);
+}
+.composer-footer .pill-btn,
+.composer-footer .send-btn {
+  padding: clamp(2px, calc(4px * var(--ui-scale)), 7px) clamp(9px, calc(13px * var(--ui-scale)), 18px);
+  font-size: clamp(0.76rem, calc(0.9rem * var(--ui-scale)), 1.08rem);
+  line-height: 1.28;
 }
 
 /* Scope Filter Panel */
@@ -1381,9 +1394,10 @@ code {
 }
 
 .composer-disclaimer {
-  margin: 7px 4px 0;
+  margin: clamp(3px, calc(5px * var(--ui-scale)), 8px) 4px 0;
   text-align: center;
-  font-size: 0.84rem;
+  font-size: clamp(0.72rem, calc(0.82rem * var(--ui-scale)), 0.96rem);
+  line-height: 1.4;
   color: var(--ink);
   transition: opacity 220ms var(--ease-calm);
 }
@@ -1656,22 +1670,26 @@ code {
 
 @media (max-width: 640px) {
   :root {
-    --topbar-h: 60px;
+    --topbar-h: clamp(42px, calc(52px * var(--ui-scale)), 64px);
   }
   .topbar {
-    gap: 6px;
-    padding: 0 10px;
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .topbar-group,
+  .topbar-actions {
+    gap: 4px;
   }
   .brand-name {
-    font-size: 1.24rem;
+    font-size: clamp(1rem, calc(1.16rem * var(--ui-scale)), 1.28rem);
   }
   .tool-text-btn {
-    padding: 3px 6px;
-    font-size: 0.88rem;
+    padding: clamp(1px, calc(2px * var(--ui-scale)), 4px) 5px;
+    font-size: clamp(0.72rem, calc(0.82rem * var(--ui-scale)), 0.92rem);
   }
   .topbar-cta {
-    padding: 4px 9px;
-    font-size: 0.88rem;
+    padding: clamp(2px, calc(3px * var(--ui-scale)), 5px) 7px;
+    font-size: clamp(0.72rem, calc(0.82rem * var(--ui-scale)), 0.92rem);
   }
   .stream-scroll {
     padding: 12px 14px 0;
@@ -1696,7 +1714,7 @@ code {
     grid-template-columns: 1fr;
   }
   .composer-dock {
-    padding: 10px 12px 12px;
+    padding: clamp(5px, calc(7px * var(--ui-scale)), 10px) 10px clamp(6px, calc(8px * var(--ui-scale)), 12px);
   }
   .user-bubble {
     font-size: 1.2rem;
@@ -2110,7 +2128,7 @@ code {
 }
 
 .session-memory-badge {
-  font-size: 0.88rem;
+  font-size: clamp(0.72rem, calc(0.84rem * var(--ui-scale)), 1rem);
   color: var(--ink);
   border-bottom: 1px solid var(--ink-rule);
   padding: 2px 2px;

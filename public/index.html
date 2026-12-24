@@ -6,7 +6,7 @@
     <title>بيت الحكمة — وكيل البحث الأكاديمي العربي الموثّق</title>
     <meta
       name="description"
-      content="بيت الحكمة: وكيل بحث أكاديمي عربي للقراءة فقط عبر المكتبة الشاملة وقواعد البيانات العلمية المفتوحة في ١٠ محاور بحثية أكاديمية، مع تحقق حتمي من الإحالات وعرض النص الأصلي مقابل الترجمة."
+      content="بيت الحكمة: وكيل بحث أكاديمي عربي للقراءة فقط عبر ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية، مع تحقق حتمي من الإحالات وعرض النص الأصلي مقابل الترجمة."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20270103" />
+    <link rel="stylesheet" href="/styles.css?v=20270104" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -92,9 +92,9 @@
             <div class="welcome-view" id="welcomeView">
               <section class="hero-section" aria-labelledby="heroHeading">
                 <span class="hero-eyebrow">بحث أكاديمي عربي موثّق · للقراءة فقط</span>
-                <h1 class="welcome-title" id="heroHeading">ابحث في التراث والعلوم الحديثة بثقةٍ وهدوء</h1>
+                <h1 class="welcome-title" id="heroHeading">ابحث في العلوم والمعرفة العربية والعالمية بثقةٍ وهدوء</h1>
                 <p class="welcome-subtitle">
-                  اسأل بالعربية عبر <strong>١٠ محاور بحثية أكاديمية</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من المكتبة الشاملة وقواعد البيانات العلمية المفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
+                  اسأل بالعربية عبر <strong>١٠ محاور بحثية أكاديمية</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
                 </p>
                 <div class="welcome-meta" id="welcomeMeta">
                   <span id="welcomeServersMeta">١٠ محاور بحثية — قراءة فقط</span>
@@ -110,13 +110,6 @@
                 </div>
 
                 <div class="suggestions-list" aria-label="نماذج للبحث">
-                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات" data-specialization="hub-sharia">
-                    <span class="suggestion-top">
-                      <span class="suggestion-label">الشريعة والدراسات الإسلامية والقرآن</span>
-                    </span>
-                    <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
-                  </button>
-
                   <button type="button" class="suggestion-row" data-prompt="أثر الميتفورمين على مقاومة الإنسولين" data-specialization="hub-medicine-health">
                     <span class="suggestion-top">
                       <span class="suggestion-label">الطب والصيدلة والعلوم الصحية</span>
@@ -128,14 +121,21 @@
                     <span class="suggestion-top">
                       <span class="suggestion-label">الحوسبة والذكاء الاصطناعي والأمن السيبراني</span>
                     </span>
-                    <span class="suggestion-text">آلية الانتباه الذاتي في المحولات</span>
+                    <span class="suggestion-text">آلية الانتباه الذاتي في المحوّلات</span>
                   </button>
 
-                  <button type="button" class="suggestion-row" data-prompt="الصكوك الإسلامية والشمول المالي" data-specialization="hub-economy-business">
+                  <button type="button" class="suggestion-row" data-prompt="الثقوب البيضاء والانتقال الكمومي في النسبية العامة" data-specialization="hub-math-physics">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">الاقتصاد والمالية والتمويل الإسلامي</span>
+                      <span class="suggestion-label">الرياضيات والفيزياء والفلك</span>
                     </span>
-                    <span class="suggestion-text">الصكوك الإسلامية والشمول المالي</span>
+                    <span class="suggestion-text">الثقوب البيضاء والانتقال الكمومي</span>
+                  </button>
+
+                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات" data-specialization="hub-sharia">
+                    <span class="suggestion-top">
+                      <span class="suggestion-label">الشريعة والدراسات الإسلامية والقرآن</span>
+                    </span>
+                    <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
                   </button>
                 </div>
               </section>
@@ -147,7 +147,7 @@
                 </div>
                 <div class="principle-item">
                   <h3 class="principle-title">الأصل والترجمة جنبًا إلى جنب</h3>
-                  <p class="principle-desc">افتح مقعد القراءة للمتن وحاشية المحقق في الشاملة، أو للترجمة العربية مقابل النص الأصلي.</p>
+                  <p class="principle-desc">افتح مقعد القراءة للترجمة العربية مقابل النص الأصلي في الأبحاث الأجنبية، أو للمتن وحاشية المحقق في كتب التراث.</p>
                 </div>
                 <div class="principle-item">
                   <h3 class="principle-title">محاور وهياكل مخصّصة</h3>
@@ -206,6 +206,7 @@
                       id="btnFieldToggle"
                       data-field="body"
                       title="التبديل بين البحث في متن الكتب أو في حواشي المحققين"
+                      hidden
                     >
                       <span id="fieldLabel">المتن</span>
                     </button>
@@ -234,19 +235,19 @@
                   </button>
                 </div>
 
-                <!-- Mode A: 21 ISCED-F Specializations -->
+                <!-- Mode A: 10 ISCED-F Academic Hubs -->
                 <div id="scopeTabDomain" class="scope-pane">
                   <div class="scope-field">
                     <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
                     <select id="specializationSelect">
-                      <option value="">الوضع الافتراضي: المكتبة الشاملة فقط</option>
+                      <option value="hub-education-general">00–01 — التربية والمناهج والبحث الأكاديمي العام (الافتراضي)</option>
                     </select>
                   </div>
 
                   <div class="domain-servers-list" id="domainServersSummary" hidden></div>
                   <p class="domain-coverage-note" id="domainCoverageNote" hidden></p>
 
-                  <div class="scope-grid" id="shamelaScopeFields">
+                  <div class="scope-grid" id="shamelaScopeFields" hidden>
                     <div class="scope-field">
                       <label for="categorySelect">القسم العلمي في الشاملة (٤٠ قسمًا)</label>
                       <select id="categorySelect">
@@ -305,7 +306,7 @@
               </div>
 
               <p class="composer-disclaimer" id="composerDisclaimer">
-                أدوات الشاملة وسيلة للبحث والتوثيق لا للفتوى · افتح صفحة المصدر وتحقق من السياق قبل الاعتماد
+                أداة بحث أكاديمي موثّقة بالقراءة فقط · راجع المصدر الأصلي وتحقق من السياق والأرقام قبل الاعتماد العلمي
               </p>
             </div>
           </div>
@@ -407,11 +408,11 @@
         <div class="modal-card" role="dialog" aria-labelledby="aboutModalTitle" aria-modal="true">
           <h2 class="modal-title" id="aboutModalTitle">عن بيت الحكمة</h2>
           <p class="modal-text">
-            <strong>بيت الحكمة</strong> وكيل بحث أكاديمي عربي يعمل بوضع <strong>القراءة فقط</strong> عبر المكتبة الشاملة (<code>mcp.shamela.ws</code>) وقواعد البيانات العلمية المفتوحة في ١٠ محاور بحثية أكاديمية (ISCED-F).
+            <strong>بيت الحكمة</strong> وكيل بحث أكاديمي عربي يعمل بوضع <strong>القراءة فقط</strong> عبر ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية (ISCED-F).
           </p>
           <ul class="modal-list">
             <li>يتحقق حتميًا من كل رابط وإحالة مقابل القوائم البيضاء لكل خادم وسجلات الأدوات الفعلية.</li>
-            <li>يفصل <strong>المتن</strong> عن <strong>حاشية المحقق</strong> في الشاملة، ويعرض <strong>الترجمة العربية</strong> مقابل <strong>النص الأصلي</strong> في المصادر الأجنبية.</li>
+            <li>يعرض <strong>الترجمة العربية</strong> مقابل <strong>النص الأصلي</strong> في المصادر الأجنبية، ويفصل <strong>المتن</strong> عن <strong>حاشية المحقق</strong> في كتب التراث.</li>
             <li>يتيح بناء <strong>هيكل خوادم مخصّص</strong> مستقل عن التخصص وحفظه محليًا في متصفحك فقط.</li>
           </ul>
           <div class="modal-actions">
@@ -424,6 +425,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20270103"></script>
+    <script type="module" src="/app.js?v=20270104"></script>
   </body>
 </html>

@@ -1262,8 +1262,23 @@ test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
   assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3'], `styles.css must use strictly #F4EFE3 and #151412, found: ${hexColors.join(', ')}`);
 
-  assert.match(html, /\/styles\.css\?v=20270103/);
-  assert.match(html, /\/app\.js\?v=20270103/);
+  assert.match(html, /\/styles\.css\?v=20270104/);
+  assert.match(html, /\/app\.js\?v=20270104/);
+
+  // UI generalization, footnote labels, and --ui-scale invariants
+  assert.match(html, /حاشية المحقق/);
+  assert.match(html, /حواشي المحققين/);
+  const shariaCards = html.match(/data-specialization="hub-sharia"/g) || [];
+  assert.ok(shariaCards.length <= 1, `at most 1 suggestion card should use hub-sharia, found ${shariaCards.length}`);
+  assert.match(html, /<option value="hub-education-general">/);
+  assert.match(html, /id="btnFieldToggle"[^>]*\bhidden\b/);
+  assert.match(html, /id="shamelaScopeFields"[^>]*\bhidden\b/);
+  assert.match(js, /const DEFAULT_SPECIALIZATION = 'hub-education-general';/);
+  assert.match(js, /setProperty\('--ui-scale'/);
+  assert.match(js, /els\.composerDisclaimer\.hidden = Boolean\(els\.welcomeView\?\.hidden\);/);
+  assert.match(css, /--ui-scale:\s*[\d.]+;/);
+  assert.match(css, /--topbar-h:\s*clamp\([^;]*var\(--ui-scale\)/);
+  assert.match(css, /\.composer-dock\s*\{[^}]*var\(--ui-scale\)/);
 });
 
 test('memory: sanitizeMemoryPayload strips XML tags, strips Markdown URLs, and enforces caps', () => {
