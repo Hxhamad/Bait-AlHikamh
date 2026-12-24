@@ -7,11 +7,20 @@ import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { encodeUrlParens, verifyCitationsInText } from '../src/core/citations.mjs';
+import { getLlmConfig, getServerConfig } from '../src/core/config.mjs';
+import { getSmallTalkReply } from '../src/core/arabic.mjs';
+import { createLruCache } from '../src/core/cache.mjs';
 import { sanitizeErrorText } from '../src/core/http-utils.mjs';
-import { getSpecializationById, ISCED_SPECIALIZATIONS } from '../src/domains/isced.mjs';
-import { openaireConnector } from '../src/servers/academic-backbone.mjs';
-import { europepmcConnector, whoGhoConnector } from '../src/servers/health-connectors.mjs';
-import { arxivConnector, usgsConnector } from '../src/servers/stem-connectors.mjs';
+import {
+  getSpecializationById,
+  ISCED_SPECIALIZATIONS,
+  LEGACY_SPECIALIZATION_ALIASES,
+} from '../src/domains/isced.mjs';
+import { doajConnector, openaireConnector } from '../src/servers/academic-backbone.mjs';
+import { resetConnectorResilience, withConnectorResilience } from '../src/servers/connector-kit.mjs';
+import { europepmcConnector } from '../src/servers/health-connectors.mjs';
+import { normalizeFindResponse } from '../src/servers/shamela.mjs';
+import { arxivConnector, nvdConnector, pubchemConnector, usgsConnector } from '../src/servers/stem-connectors.mjs';
 
 const host = '127.0.0.1';
 const timeoutMs = 10_000;
@@ -22,42 +31,33 @@ let mockServer;
 let mockUrl;
 let appNoKeysPort;
 let appFullPort;
+let appDeepSeekPort;
 let translateUpstreamHits = 0;
 let lastTranslateBody = null;
 let capturedAgentSystemPrompt = '';
 let capturedAgentTools = [];
+let capturedReasoningEfforts = [];
 let quranLastTafsirArgs = null;
 let lastArxivSearchQuery = '';
-let lastWhoOpenQuery = '';
+let lastShamelaFindArgs = null;
 let shamelaFailToolsList = false;
 let llmMode = 'default';
 
-const EXPECTED_21_LABELS = [
-  'البرامج العامة والمهارات الأكاديمية',
-  'التربية، المناهج، التعليم الخاص وتقنيات التعليم',
-  'اللغات واللسانيات والآداب والترجمة',
-  'الفنون والتصميم وتاريخ الفن',
-  'التاريخ والآثار والمخطوطات',
-  'الشريعة والدراسات الإسلامية والأديان المقارنة',
-  'الاجتماع وعلم النفس والعلوم السياسية والخدمة الاجتماعية',
-  'الإعلام والصحافة والمكتبات والمعلومات',
-  'الاقتصاد والمالية والمحاسبة والإدارة والتسويق والتمويل الإسلامي',
-  'القانون والأنظمة والملكية الفكرية',
-  'الرياضيات والإحصاء والفيزياء والفلك',
-  'الكيمياء والكيمياء الحيوية والمواد',
-  'الأحياء والبيئة والجيولوجيا والمناخ والجغرافيا الطبيعية',
-  'الحوسبة والذكاء الاصطناعي ونظم المعلومات والأمن السيبراني',
-  'الهندسة والتصنيع والطيران والاتصالات والعمارة والبناء',
-  'البترول والطاقة والتعدين والهندسة الكيميائية',
-  'الزراعة والغابات والثروة السمكية والأغذية والطب البيطري',
-  'الطب وطب الأسنان والصيدلة والمختبرات',
-  'التمريض والتأهيل والصحة العامة والرعاية',
-  'السياحة والضيافة والرياضة',
-  'النقل والخدمات اللوجستية والسلامة والخدمات العامة',
+const EXPECTED_10_HUBS = [
+  ['hub-sharia', 'الشريعة والدراسات الإسلامية والقرآن'],
+  ['hub-languages-history', 'اللغات والآداب والتاريخ والتراث'],
+  ['hub-medicine-health', 'الطب والصيدلة والعلوم الصحية'],
+  ['hub-computing', 'الحوسبة والذكاء الاصطناعي والأمن السيبراني'],
+  ['hub-math-physics', 'الرياضيات والفيزياء والفلك'],
+  ['hub-chemistry-bio-earth', 'الكيمياء والأحياء والبيئة وعلوم الأرض'],
+  ['hub-engineering-energy', 'الهندسة والطاقة والعمارة والنقل'],
+  ['hub-economy-business', 'الاقتصاد والمالية والإدارة والتمويل الإسلامي'],
+  ['hub-law-social', 'القانون والعلوم الاجتماعية والسياسية والإعلام'],
+  ['hub-education-general', 'التربية والمناهج والبحث الأكاديمي العام'],
 ];
 
-function sendJson(res, body, status = 200, contentType = 'application/json') {
-  res.writeHead(status, { 'Content-Type': contentType });
+function sendJson(res, body, status = 200, contentType = 'application/json', extraHeaders = {}) {
+  res.writeHead(status, { 'Content-Type': contentType, ...extraHeaders });
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
 }
 
@@ -94,6 +94,9 @@ async function handleMockRequest(req, res) {
         return sendJson(res, { error: 'upstream bad gateway' }, 502);
       }
       return sendJson(res, { jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'shamela_find', description: 'find', inputSchema: { type: 'object', properties: {} } }] } });
+    }
+    if (body.params?.name === 'shamela_find') {
+      lastShamelaFindArgs = body.params?.arguments || null;
     }
     return sendJson(res, { jsonrpc: '2.0', id: body.id, result: { structuredContent: { layers: [], evidence: { sources: [] } } } });
   }
@@ -155,7 +158,7 @@ async function handleMockRequest(req, res) {
     });
   }
 
-  // 3. Europe PMC mock (search + fullTextXML)
+  // 3. Europe PMC mock (search + fullTextXML with JATS author & year)
   if (u.pathname === '/europepmc/search') {
     return sendJson(res, {
       hitCount: 1,
@@ -177,23 +180,26 @@ async function handleMockRequest(req, res) {
     });
   }
   if (u.pathname === '/europepmc/PMC999999/fullTextXML') {
-    return sendJson(res, '<article><article-title>Metformin Effects on Insulin Resistance</article-title><abstract>Full OA abstract (p=0.002).</abstract><body><p>Randomized cohort n=120 patients.</p></body></article>', 200, 'application/xml');
+    return sendJson(
+      res,
+      '<article><front><article-meta><title-group><article-title>Metformin Effects on Insulin Resistance</article-title></title-group><contrib-group><contrib contrib-type="author"><name><surname>Al-Harbi</surname><given-names>Ali</given-names></name></contrib></contrib-group><pub-date><year>2026</year></pub-date><abstract>Full OA abstract (p=0.002).</abstract></article-meta></front><body><p>Randomized cohort n=120 patients.</p></body></article>',
+      200,
+      'application/xml'
+    );
   }
 
-  // 4. PubMed mock returning 429 to verify graceful degradation!
-  if (u.pathname.startsWith('/pubmed/')) {
-    return sendJson(res, { error: 'rate limited' }, 429);
+  // 4. openFDA mock returning 429 to verify graceful degradation!
+  if (u.pathname.startsWith('/openfda/')) {
+    return sendJson(res, { error: { message: 'rate limited' } }, 429, 'application/json', { 'Retry-After': '0' });
   }
 
-  // 5. arXiv Atom XML mock (captures search_query and supports classic slash id_list)
+  // 5. arXiv Atom XML mock (captures search_query)
   if (u.pathname === '/arxiv') {
     lastArxivSearchQuery = u.searchParams.get('search_query') || '';
-    const idList = u.searchParams.get('id_list') || '';
-    const entryId = idList ? `http://arxiv.org/abs/${idList}` : 'http://arxiv.org/abs/math/0601001v1';
     return sendJson(res, `<?xml version="1.0" encoding="UTF-8"?>
       <feed xmlns="http://www.w3.org/2005/Atom">
         <entry>
-          <id>${entryId}</id>
+          <id>http://arxiv.org/abs/math/0601001v1</id>
           <published>2026-01-10T00:00:00Z</published>
           <title>Attention Mechanisms Survey</title>
           <summary>Self-attention scales quadratically with sequence length.</summary>
@@ -202,7 +208,25 @@ async function handleMockRequest(req, res) {
       </feed>`, 200, 'application/atom+xml');
   }
 
-  // 5b. OpenAIRE v2 mock (ID containing :: without DOI)
+  // 5b. DOAJ mock (returns DOI already prefixed with https://doi.org/)
+  if (u.pathname.startsWith('/doaj/search/articles/')) {
+    return sendJson(res, {
+      total: 1,
+      results: [{
+        id: 'doaj-rec-1',
+        bibjson: {
+          title: 'Open Access DOI Normalization',
+          abstract: 'Testing double DOI prefix stripping.',
+          year: '2026',
+          journal: { title: 'Test OA Journal', language: ['EN'] },
+          author: [{ name: 'Noor Ahmad' }],
+          identifier: [{ type: 'doi', id: 'https://doi.org/10.1234/abc' }],
+        },
+      }],
+    });
+  }
+
+  // 5c. OpenAIRE v2 mock (ID containing :: without DOI)
   if (u.pathname === '/openaire/graph/v2/researchProducts') {
     return sendJson(res, {
       header: { numFound: 1 },
@@ -218,7 +242,7 @@ async function handleMockRequest(req, res) {
     });
   }
 
-  // 5c. USGS mock (ignores page_size and returns 15 rows)
+  // 5d. USGS mock (ignores page_size and returns 15 rows)
   if (u.pathname === '/usgs' || u.pathname === '/usgs/') {
     const records = Array.from({ length: 15 }, (_, idx) => ({
       indexId: `usgs-${idx + 1}`,
@@ -229,15 +253,9 @@ async function handleMockRequest(req, res) {
     return sendJson(res, { records });
   }
 
-  // 5d. WHO GHO mock (captures $orderby)
-  if (u.pathname === '/who/MALARIA_1STLINE_TREATED') {
-    lastWhoOpenQuery = u.search;
-    return sendJson(res, {
-      value: [
-        { SpatialDim: 'SAU', TimeDim: 2025, Value: '98.1' },
-        { SpatialDim: 'EGY', TimeDim: 2024, Value: '95.4' },
-      ],
-    });
+  // 5e. PubChem mock returning 404 for unknown compound
+  if (u.pathname.startsWith('/pubchem/')) {
+    return sendJson(res, { Fault: { Code: 'PUGREST.NotFound', Message: 'No records found' } }, 404);
   }
 
   // 6. ERIC JSON-as-text/plain mock
@@ -260,18 +278,28 @@ async function handleMockRequest(req, res) {
     }), 200, 'text/plain');
   }
 
-  // 8. NVD CVE 2.0 mock
+  // 8. NVD CVE 2.0 mock (out-of-order + CVSS v2 without explicit baseSeverity)
   if (u.pathname === '/nvd') {
     return sendJson(res, {
-      totalResults: 1,
-      vulnerabilities: [{
-        cve: {
-          id: 'CVE-2026-0001',
-          published: '2026-02-01T00:00:00.000',
-          descriptions: [{ lang: 'en', value: 'Buffer overflow in example parser.' }],
-          metrics: { cvssMetricV31: [{ cvssData: { version: '3.1', baseScore: 9.8, baseSeverity: 'CRITICAL' } }] },
+      totalResults: 2,
+      vulnerabilities: [
+        {
+          cve: {
+            id: 'CVE-2019-0002',
+            published: '2019-05-01T00:00:00.000',
+            descriptions: [{ lang: 'en', value: 'Older CVSS v2 issue.' }],
+            metrics: { cvssMetricV2: [{ cvssData: { version: '2.0', baseScore: 7.5 } }] },
+          },
         },
-      }],
+        {
+          cve: {
+            id: 'CVE-2026-0001',
+            published: '2026-02-01T00:00:00.000',
+            descriptions: [{ lang: 'en', value: 'Buffer overflow in example parser.' }],
+            metrics: { cvssMetricV31: [{ cvssData: { version: '3.1', baseScore: 9.8, baseSeverity: 'CRITICAL' } }] },
+          },
+        },
+      ],
     });
   }
 
@@ -299,6 +327,26 @@ async function handleMockRequest(req, res) {
     const body = JSON.parse(raw || '{}');
     const sys = body.messages.find((m) => m.role === 'system')?.content || '';
     const toolTurns = body.messages.filter((m) => m.role === 'tool').length;
+
+    if (llmMode === 'shamela_filters_and_tier') {
+      capturedReasoningEfforts.push(body.reasoning_effort || '');
+      if (toolTurns === 0) {
+        return sendJson(res, {
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                { id: 'tc-sf', type: 'function', function: { name: 'shamela_find', arguments: JSON.stringify({ keywords: ['الفقه'] }) } },
+              ],
+            },
+          }],
+        });
+      }
+      return sendJson(res, {
+        choices: [{ message: { role: 'assistant', content: 'تم البحث وفق المرشّحات المطلوبة.' } }],
+      });
+    }
 
     if (llmMode === 'merge_open') {
       if (toolTurns === 0) {
@@ -361,7 +409,7 @@ async function handleMockRequest(req, res) {
             content: null,
             tool_calls: [
               { id: 'tc-epmc', type: 'function', function: { name: 'academic_search', arguments: JSON.stringify({ server: 'europepmc', query: 'metformin insulin resistance', limit: 3 }) } },
-              { id: 'tc-pm', type: 'function', function: { name: 'academic_search', arguments: JSON.stringify({ server: 'pubmed', query: 'metformin insulin resistance', limit: 3 }) } },
+              { id: 'tc-fda', type: 'function', function: { name: 'academic_search', arguments: JSON.stringify({ server: 'openfda', query: 'metformin', limit: 3 }) } },
               { id: 'tc-arx', type: 'function', function: { name: 'academic_search', arguments: JSON.stringify({ server: 'arxiv', query: 'attention transformer', limit: 2 }) } },
             ],
           },
@@ -372,7 +420,7 @@ async function handleMockRequest(req, res) {
     assert.ok(toolMsgs.some((c) => c.includes('<external_source_data server="europepmc">')));
     const answer = [
       'أظهرت دراسة منشورة أن الميتفورمين خفّض مقاومة الإنسولين بنسبة 24.5% (p=0.002) [Metformin Study (2026)](https://europepmc.org/article/PMC/PMC999999).',
-      'ولأغراض التحقّق المرجعي، هذه إحالة مزيفة غير مسموحة [Bad](javascript:alert(1)) وإحالة لم تُرجَع من الأدوات [Fake](https://pubmed.ncbi.nlm.nih.gov/99999999/).',
+      'ولأغراض التحقّق المرجعي، هذه إحالة مزيفة غير مسموحة [Bad](javascript:alert(1)) وإحالة لم تُرجَع من الأدوات [Fake](https://open.fda.gov/apis/drug/label/fake).',
     ].join(' ');
     return sendJson(res, { choices: [{ message: { role: 'assistant', content: answer } }] });
   }
@@ -389,7 +437,7 @@ async function startServer(extraEnv = {}) {
       SHAMELA_MCP_URL: `${mockUrl}/shamela`,
       QURAN_MCP_URL: `${mockUrl}/quran-mcp`,
       EUROPEPMC_API_URL: `${mockUrl}/europepmc`,
-      PUBMED_API_URL: `${mockUrl}/pubmed`,
+      OPENFDA_API_URL: `${mockUrl}/openfda`,
       ARXIV_API_URL: `${mockUrl}/arxiv`,
       ERIC_API_URL: `${mockUrl}/eric`,
       WORLDBANK_API_URL: `${mockUrl}/worldbank`,
@@ -397,9 +445,6 @@ async function startServer(extraEnv = {}) {
       MET_API_URL: `${mockUrl}/met`,
       LLM_BASE_URL: `${mockUrl}/llm`,
       LLM_PROVIDER: 'compatible',
-      OPENALEX_API_KEY: '',
-      SEMANTIC_SCHOLAR_API_KEY: '',
-      COURTLISTENER_API_KEY: '',
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -411,13 +456,14 @@ async function startServer(extraEnv = {}) {
 
 function request(port, path, { body, headers = {}, method = body === undefined ? 'GET' : 'POST' } = {}) {
   return new Promise((resolve, reject) => {
+    const payloadStr = body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body));
     const req = httpRequest({
       hostname: host,
       port,
       path,
       method,
       agent: false,
-      headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
+      headers: payloadStr === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
     }, (res) => {
       let text = '';
       res.setEncoding('utf8');
@@ -427,7 +473,7 @@ function request(port, path, { body, headers = {}, method = body === undefined ?
     });
     req.on('error', reject);
     req.setTimeout(timeoutMs, () => req.destroy(new Error(`Timeout: ${path}`)));
-    req.end(body === undefined ? undefined : JSON.stringify(body));
+    req.end(payloadStr);
   });
 }
 
@@ -447,7 +493,7 @@ before(async () => {
   mockServer.listen(0, host);
   await once(mockServer, 'listening');
   mockUrl = `http://${host}:${mockServer.address().port}`;
-  [appNoKeysPort, appFullPort] = await Promise.all([
+  [appNoKeysPort, appFullPort, appDeepSeekPort] = await Promise.all([
     startServer({}),
     startServer({
       APP_ACCESS_TOKEN: accessToken,
@@ -457,7 +503,13 @@ before(async () => {
       TRANSLATION_BASE_URL: `${mockUrl}/translate-llm`,
       TRANSLATION_API_KEY: 'offline-translate-key',
       TRANSLATION_REASONING_EFFORT: 'none',
-      OPENALEX_API_KEY: 'offline-openalex-key',
+    }),
+    startServer({
+      APP_ACCESS_TOKEN: accessToken,
+      LLM_PROVIDER: 'deepseek',
+      DEEPSEEK_API_KEY: 'offline-ds-key',
+      LLM_BASE_URL: `${mockUrl}/llm`,
+      LLM_REASONING_EFFORT: '',
     }),
   ]);
 });
@@ -476,46 +528,53 @@ after(async () => {
   }
 });
 
-test('all 21 ISCED-F specializations match exact Arabic labels and return valid presets', async () => {
-  assert.equal(ISCED_SPECIALIZATIONS.length, 21);
-  assert.deepEqual(ISCED_SPECIALIZATIONS.map((s) => s.nameAr), EXPECTED_21_LABELS);
+test('all 10 Research Hubs match exact IDs/labels and resolve all 21 legacy ISCED-F aliases', async () => {
+  assert.equal(ISCED_SPECIALIZATIONS.length, 10);
+  assert.deepEqual(ISCED_SPECIALIZATIONS.map((s) => [s.id, s.nameAr]), EXPECTED_10_HUBS);
+
+  const legacyKeys = Object.keys(LEGACY_SPECIALIZATION_ALIASES);
+  assert.equal(legacyKeys.length, 21);
+  for (const oldId of legacyKeys) {
+    const resolved = getSpecializationById(oldId);
+    assert.ok(resolved, `expected legacy alias ${oldId} to resolve`);
+    assert.equal(resolved.id, LEGACY_SPECIALIZATION_ALIASES[oldId]);
+  }
+  assert.equal(getSpecializationById('isced-02-sharia').id, 'hub-sharia');
 
   const res = await request(appNoKeysPort, '/api/specializations');
   assert.equal(res.status, 200);
   const data = JSON.parse(res.body);
-  assert.equal(data.specializations.length, 21);
+  assert.equal(data.specializations.length, 10);
+  assert.equal(Object.keys(data.aliases || {}).length, 21);
+  assert.equal(data.aliases['isced-09-medicine'], 'hub-medicine-health');
   assert.equal(data.maxActiveServers, 5);
 });
 
-test('server registry disables optional-key connectors when keys are absent and enables them when set', async () => {
-  const noKey = JSON.parse((await request(appNoKeysPort, '/api/servers')).body);
-  const byIdNoKey = new Map(noKey.servers.map((s) => [s.id, s]));
-  assert.equal(byIdNoKey.get('openalex').available, false);
-  assert.equal(byIdNoKey.get('semantic_scholar').available, false);
-  assert.equal(byIdNoKey.get('courtlistener').available, false);
-  assert.equal(byIdNoKey.get('shamela').available, true);
-  assert.equal(byIdNoKey.get('quran_mcp').available, true);
-  assert.equal(byIdNoKey.get('europepmc').available, true);
-  assert.equal(byIdNoKey.get('met_museum').available, true);
-
-  const withKey = JSON.parse((await request(appFullPort, '/api/servers')).body);
-  const byIdWithKey = new Map(withKey.servers.map((s) => [s.id, s]));
-  assert.equal(byIdWithKey.get('openalex').available, true);
-  assert.doesNotMatch(JSON.stringify(withKey), /offline-openalex-key/);
+test('server registry exposes 19 keyless available connectors with exactly 7 supporting full open', async () => {
+  const payload = JSON.parse((await request(appNoKeysPort, '/api/servers')).body);
+  assert.equal(payload.servers.length, 19);
+  for (const s of payload.servers) {
+    assert.equal(s.available, true, `${s.id} should be available without API keys`);
+    assert.equal(s.needsKey, false, `${s.id} should be keyless`);
+  }
+  const openIds = payload.servers.filter((s) => s.supportsOpen).map((s) => s.id).sort();
+  assert.deepEqual(openIds, [
+    'clinicaltrials',
+    'europepmc',
+    'met_museum',
+    'quran_mcp',
+    'shamela',
+    'wikipedia',
+    'wikisource_ar',
+  ]);
 });
 
-test('custom server stack enforces max-5 cap and rejects unavailable or unknown servers', async () => {
+test('custom server stack enforces max-5 cap and rejects unknown servers', async () => {
   const tooMany = await request(appNoKeysPort, '/api/research/jobs', {
-    body: { question: 'اختبار', options: { serverIds: ['shamela', 'europepmc', 'pubmed', 'arxiv', 'eric', 'nvd'] } },
+    body: { question: 'اختبار', options: { serverIds: ['shamela', 'europepmc', 'openfda', 'arxiv', 'eric', 'nvd'] } },
   });
   assert.equal(tooMany.status, 400);
   assert.equal(JSON.parse(tooMany.body).error, 'TOO_MANY_SERVERS');
-
-  const unavail = await request(appNoKeysPort, '/api/research/jobs', {
-    body: { question: 'اختبار', options: { serverIds: ['courtlistener'] } },
-  });
-  assert.equal(unavail.status, 400);
-  assert.equal(JSON.parse(unavail.body).error, 'SERVER_UNAVAILABLE');
 
   const unknown = await request(appNoKeysPort, '/api/research/jobs', {
     body: { question: 'اختبار', options: { serverIds: ['evil_ssrf_server'] } },
@@ -529,7 +588,7 @@ test('multi-source custom stack degrades gracefully when one server returns 429 
     headers: accessHeaders,
     body: {
       question: 'أثر الميتفورمين على مقاومة الإنسولين',
-      options: { serverIds: ['europepmc', 'pubmed', 'arxiv'] },
+      options: { serverIds: ['europepmc', 'openfda', 'arxiv'] },
     },
   });
   assert.equal(start.status, 202);
@@ -538,15 +597,15 @@ test('multi-source custom stack degrades gracefully when one server returns 429 
   assert.ok(capturedAgentTools.includes('academic_search'));
   assert.ok(capturedAgentSystemPrompt.includes('<external_source_data>'));
 
-  // PubMed returned 429, yet Europe PMC & arXiv still succeeded!
-  const pmStep = job.result.toolTrail.find((t) => t.server === 'pubmed');
-  assert.equal(pmStep.ok, false);
+  // openFDA returned 429, yet Europe PMC & arXiv still succeeded!
+  const fdaStep = job.result.toolTrail.find((t) => t.server === 'openfda');
+  assert.equal(fdaStep.ok, false);
   const epmcStep = job.result.toolTrail.find((t) => t.server === 'europepmc');
   assert.equal(epmcStep.ok, true);
   assert.equal(job.result.evidenceSources.some((s) => s.serverId === 'europepmc' && s.originalTitle.includes('Metformin')), true);
   assert.equal(job.result.evidenceSources.some((s) => s.serverId === 'arxiv'), true);
 
-  // Strict citation verification: 1 verified (europepmc), 2 unverified (javascript: + unreturned pubmed URL)
+  // Strict citation verification: 1 verified (europepmc), 2 unverified (javascript: + unreturned openfda URL)
   assert.equal(job.result.verification.verifiedCount, 1);
   assert.equal(job.result.verification.unverifiedCount, 2);
   assert.equal(job.result.verification.allVerified, false);
@@ -563,7 +622,7 @@ test('unit check: verifyCitationsInText rejects spoofed, javascript, and cross-d
   assert.equal(res.allVerified, false);
 });
 
-test('POST /api/open-source validates CSRF/token and opens Europe PMC, Quran MCP, and Met v1.1 records', async () => {
+test('POST /api/open-source validates CSRF/token and opens Europe PMC (with JATS author/year), Quran MCP, and Met v1.1 records', async () => {
   const badOrigin = await request(appFullPort, '/api/open-source', {
     headers: { ...accessHeaders, Origin: 'https://evil.example' },
     body: { serverId: 'europepmc', id: 'PMC999999' },
@@ -582,6 +641,8 @@ test('POST /api/open-source validates CSRF/token and opens Europe PMC, Quran MCP
   assert.equal(epmc.status, 200);
   const epmcJson = JSON.parse(epmc.body);
   assert.match(epmcJson.originalText, /Randomized cohort n=120/);
+  assert.equal(epmcJson.author, 'Ali Al-Harbi');
+  assert.equal(epmcJson.year, '2026');
 
   const quran = await request(appFullPort, '/api/open-source', {
     headers: accessHeaders,
@@ -626,7 +687,7 @@ test('POST /api/translate enforces CSRF/auth/missing-key, uses translation overr
     text: 'Metformin reduced HOMA-IR by 24.5% (p=0.002, 95% CI 18.1-30.9).',
     sourceLang: 'en',
     targetLang: 'ar',
-    domainId: 'isced-09-medicine',
+    domainId: 'hub-medicine-health',
   };
   const first = await request(appFullPort, '/api/translate', { headers: accessHeaders, body: payload });
   assert.equal(first.status, 200);
@@ -645,17 +706,15 @@ test('POST /api/translate enforces CSRF/auth/missing-key, uses translation overr
   assert.equal(translateUpstreamHits, hitsAfterFirst);
 });
 
-test('regressions: OpenAIRE %3A%3A URL, arXiv filter/grouping/classic ID, Europe PMC canonical URLs, USGS slice, WHO orderby', async () => {
+test('regressions: OpenAIRE %3A%3A URL, arXiv stopwords/filter/grouping, Europe PMC canonical URLs, USGS slice & default base URL', async () => {
   const prevOpenAire = process.env.OPENAIRE_API_URL;
   const prevArxiv = process.env.ARXIV_API_URL;
   const prevEpmc = process.env.EUROPEPMC_API_URL;
   const prevUsgs = process.env.USGS_API_URL;
-  const prevWho = process.env.WHO_GHO_API_URL;
   process.env.OPENAIRE_API_URL = `${mockUrl}/openaire`;
   process.env.ARXIV_API_URL = `${mockUrl}/arxiv`;
   process.env.EUROPEPMC_API_URL = `${mockUrl}/europepmc`;
   process.env.USGS_API_URL = `${mockUrl}/usgs`;
-  process.env.WHO_GHO_API_URL = `${mockUrl}/who`;
 
   try {
     // OpenAIRE :: ID encodes to %3A%3A and stays allowed
@@ -663,15 +722,14 @@ test('regressions: OpenAIRE %3A%3A URL, arXiv filter/grouping/classic ID, Europe
     assert.equal(oaRes.items.length, 1);
     assert.match(oaRes.items[0].citation.url || '', /pid=openaire____%3A%3A3bc409f10248abcd1234$/);
 
-    // arXiv filter prefix + multi-word grouping + classic slash ID in search() and open()
-    const mathSpec = getSpecializationById('isced-05-math-physics');
+    // arXiv stopwords + filter prefix + multi-word grouping
+    const mathSpec = getSpecializationById('hub-math-physics');
     assert.equal(mathSpec.domainFilters.arxivCategory, 'cat:math.* OR cat:physics.* OR cat:gr-qc OR cat:astro-ph.* OR cat:stat.*');
-    const arxSearch = await arxivConnector.search({ query: 'quantum gravity', limit: 2, filters: mathSpec.domainFilters });
-    assert.equal(lastArxivSearchQuery, '(all:quantum AND all:gravity) AND (cat:math.* OR cat:physics.* OR cat:gr-qc OR cat:astro-ph.* OR cat:stat.*)');
+    const arxSearch = await arxivConnector.search({ query: 'role of quantum in gravity', limit: 2, filters: mathSpec.domainFilters });
+    assert.equal(lastArxivSearchQuery, '(all:role AND all:quantum AND all:gravity) AND (cat:math.* OR cat:physics.* OR cat:gr-qc OR cat:astro-ph.* OR cat:stat.*)');
     assert.equal(arxSearch.items[0].recordId, 'math/0601001v1');
     assert.equal(arxSearch.items[0].citation.url, 'https://arxiv.org/abs/math/0601001v1');
-    const arxOpen = await arxivConnector.open({ id: 'math/0601001v1' });
-    assert.equal(arxOpen.record.citation.url, 'https://arxiv.org/abs/math/0601001v1');
+    assert.equal(arxivConnector.supportsOpen, false);
 
     // Europe PMC prefers canonical PMC URL and records MED URL & DOI in alternateUrls
     const epmcSearch = await europepmcConnector.search({ query: 'metformin', limit: 2 });
@@ -679,19 +737,16 @@ test('regressions: OpenAIRE %3A%3A URL, arXiv filter/grouping/classic ID, Europe
     assert.ok(epmcSearch.items[0].alternateUrls.includes('https://europepmc.org/article/MED/12345678'));
     assert.ok(epmcSearch.items[0].alternateUrls.includes('https://doi.org/10.1000/test.epmc'));
 
-    // USGS slices upstream rows to requested limit even when API ignores page_size
+    // USGS slices upstream rows to requested limit and default source URL uses pubs.usgs.gov
     const usgsRes = await usgsConnector.search({ query: 'earthquake', limit: 3 });
     assert.equal(usgsRes.items.length, 3);
-
-    // WHO GHO sorts observations descending by TimeDim
-    await whoGhoConnector.open({ id: 'MALARIA_1STLINE_TREATED' });
-    assert.match(lastWhoOpenQuery, /\$orderby=TimeDim(?:%20|\+)desc/);
+    const stemSource = await readFile(new URL('../src/servers/stem-connectors.mjs', import.meta.url), 'utf8');
+    assert.match(stemSource, /https:\/\/pubs\.usgs\.gov\/pubs-services\/publication\//);
   } finally {
     if (prevOpenAire === undefined) delete process.env.OPENAIRE_API_URL; else process.env.OPENAIRE_API_URL = prevOpenAire;
     if (prevArxiv === undefined) delete process.env.ARXIV_API_URL; else process.env.ARXIV_API_URL = prevArxiv;
     if (prevEpmc === undefined) delete process.env.EUROPEPMC_API_URL; else process.env.EUROPEPMC_API_URL = prevEpmc;
     if (prevUsgs === undefined) delete process.env.USGS_API_URL; else process.env.USGS_API_URL = prevUsgs;
-    if (prevWho === undefined) delete process.env.WHO_GHO_API_URL; else process.env.WHO_GHO_API_URL = prevWho;
   }
 });
 
@@ -785,6 +840,192 @@ test('regressions: sanitizeErrorText redacts Token headers and balanced parenthe
   assert.equal(res.verifiedCount, 2);
   assert.equal(res.unverifiedCount, 0);
   assert.equal(res.allVerified, true);
+});
+
+test('phase1-2: DAILY_HYBRID_LIMIT parsing and provider-isolated API key resolution', () => {
+  const savedCap = process.env.DAILY_HYBRID_LIMIT;
+  const savedProv = process.env.LLM_PROVIDER;
+  const savedLlmKey = process.env.LLM_API_KEY;
+  const savedDsKey = process.env.DEEPSEEK_API_KEY;
+  const savedOaKey = process.env.OPENAI_API_KEY;
+  try {
+    process.env.DAILY_HYBRID_LIMIT = '';
+    assert.equal(getServerConfig().DAILY_HYBRID_LIMIT, 200);
+    process.env.DAILY_HYBRID_LIMIT = 'abc';
+    assert.equal(getServerConfig().DAILY_HYBRID_LIMIT, 200);
+    process.env.DAILY_HYBRID_LIMIT = '0';
+    assert.equal(getServerConfig().DAILY_HYBRID_LIMIT, 0);
+
+    process.env.LLM_PROVIDER = 'openai';
+    delete process.env.LLM_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    process.env.DEEPSEEK_API_KEY = 'sk-ds-only';
+    assert.equal(getLlmConfig().configured, false);
+  } finally {
+    if (savedCap === undefined) delete process.env.DAILY_HYBRID_LIMIT; else process.env.DAILY_HYBRID_LIMIT = savedCap;
+    if (savedProv === undefined) delete process.env.LLM_PROVIDER; else process.env.LLM_PROVIDER = savedProv;
+    if (savedLlmKey === undefined) delete process.env.LLM_API_KEY; else process.env.LLM_API_KEY = savedLlmKey;
+    if (savedDsKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = savedDsKey;
+    if (savedOaKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = savedOaKey;
+  }
+});
+
+test('phase1-2: oversized POST returns clean HTTP 413 and static route enforces GET/HEAD', async () => {
+  const huge = JSON.stringify({ question: 'أ'.repeat(20_000) });
+  const tooLarge = await request(appNoKeysPort, '/api/research/jobs', {
+    body: huge,
+  });
+  assert.equal(tooLarge.status, 413);
+  assert.ok(JSON.parse(tooLarge.body).error);
+
+  const postRoot = await request(appNoKeysPort, '/', { method: 'POST', body: '{}' });
+  assert.equal(postRoot.status, 405);
+
+  const headRoot = await request(appNoKeysPort, '/', { method: 'HEAD' });
+  assert.equal(headRoot.status, 200);
+  assert.equal(headRoot.body, '');
+});
+
+test('phase1-2: small-talk replies avoid bare سلام and recognize expanded greetings', () => {
+  assert.equal(getSmallTalkReply('سلام'), null);
+  assert.ok(getSmallTalkReply('أهلا وسهلا'));
+  assert.ok(getSmallTalkReply('شكرا جزيلا'));
+});
+
+test('phase1-2: ar->ar translation short-circuits without key or quota, and 15k text chunks cleanly', async () => {
+  const hitsBeforeNoop = translateUpstreamHits;
+  const noopRes = await request(appNoKeysPort, '/api/translate', {
+    body: { sourceId: 'shamela:1:1', text: 'نص عربي أصيل لا يحتاج ترجمة.', sourceLang: 'ar', targetLang: 'ar' },
+  });
+  assert.equal(noopRes.status, 200);
+  const noopJson = JSON.parse(noopRes.body);
+  assert.equal(noopJson.cached, true);
+  assert.equal(noopJson.latencyMs, 0);
+  assert.equal(noopJson.model, 'noop');
+  assert.equal(translateUpstreamHits, hitsBeforeNoop);
+
+  const longParagraphs = Array.from({ length: 16 }, (_, i) => `Paragraph ${i + 1}: ` + 'a'.repeat(980)).join('\n\n');
+  assert.ok(longParagraphs.length >= 15_000);
+  const hitsBeforeChunk = translateUpstreamHits;
+  const chunkRes = await request(appFullPort, '/api/translate', {
+    headers: accessHeaders,
+    body: { sourceId: 'europepmc:long-chunk-1', title: 'Long Paper', text: longParagraphs, sourceLang: 'en', targetLang: 'ar' },
+  });
+  assert.equal(chunkRes.status, 200);
+  assert.equal(translateUpstreamHits - hitsBeforeChunk, 2);
+});
+
+test('phase1-2: DOAJ DOI normalization, NVD CVSS v2 severity & newest-first sort, PubChem 404 empty list', async () => {
+  const prevDoaj = process.env.DOAJ_API_URL;
+  const prevNvd = process.env.NVD_API_URL;
+  const prevPub = process.env.PUBCHEM_API_URL;
+  process.env.DOAJ_API_URL = `${mockUrl}/doaj`;
+  process.env.NVD_API_URL = `${mockUrl}/nvd`;
+  process.env.PUBCHEM_API_URL = `${mockUrl}/pubchem`;
+  try {
+    const doajRes = await doajConnector.search({ query: 'doi norm', limit: 2 });
+    assert.equal(doajRes.items.length, 1);
+    assert.equal(doajRes.items[0].citation.url, 'https://doi.org/10.1234/abc');
+    assert.doesNotMatch(doajRes.items[0].citation.url, /doi\.org\/https?:/);
+
+    const nvdRes = await nvdConnector.search({ query: 'parser', limit: 5 });
+    assert.equal(nvdRes.items.length, 2);
+    assert.equal(nvdRes.items[0].recordId, 'CVE-2026-0001');
+    assert.equal(nvdRes.items[1].recordId, 'CVE-2019-0002');
+    assert.equal(nvdRes.items[1].identifiers.severity, 'HIGH');
+
+    const pubRes = await pubchemConnector.search({ query: 'nonexistentcompoundxyz' });
+    assert.deepEqual(pubRes.items, []);
+    assert.equal(pubRes.totalHits, 0);
+  } finally {
+    if (prevDoaj === undefined) delete process.env.DOAJ_API_URL; else process.env.DOAJ_API_URL = prevDoaj;
+    if (prevNvd === undefined) delete process.env.NVD_API_URL; else process.env.NVD_API_URL = prevNvd;
+    if (prevPub === undefined) delete process.env.PUBCHEM_API_URL; else process.env.PUBCHEM_API_URL = prevPub;
+  }
+});
+
+test('phase1-2: connector-kit singleflight deduplicates concurrent calls and circuit breaker opens after 3 failures', async () => {
+  resetConnectorResilience();
+  const cache = createLruCache(20);
+  let calls = 0;
+  const runSf = () => withConnectorResilience({
+    id: 'sf_test',
+    cache,
+    cacheKey: 'sf_test:k1',
+    fetcher: async () => {
+      calls += 1;
+      await delay(30);
+      return { items: [{ id: 1 }], totalHits: 1 };
+    },
+  });
+  const [a, b] = await Promise.all([runSf(), runSf()]);
+  assert.equal(calls, 1);
+  assert.equal(a.items.length, 1);
+  assert.equal(b.items.length, 1);
+  assert.equal(a.cached || b.cached, true);
+
+  let failCalls = 0;
+  const runFail = () => withConnectorResilience({
+    id: 'cb_test',
+    cache,
+    cacheKey: `cb_test:${failCalls}`,
+    fetcher: async () => {
+      failCalls += 1;
+      throw Object.assign(new Error('boom'), { status: 500 });
+    },
+  });
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(runFail, (err) => err.status === 500);
+  }
+  await assert.rejects(runFail, (err) => err.code === 'CIRCUIT_OPEN' && err.status === 503);
+  assert.equal(failCalls, 3);
+  resetConnectorResilience();
+});
+
+test('phase1-2: normalizeFindResponse omits fullText from layers[].items[]', () => {
+  const norm = normalizeFindResponse({
+    layers: [{
+      name: 'exact',
+      label: 'مطابقة',
+      items: [{ book_id: 1, page_id: 2, title: 'كتاب', author: 'مؤلف', preview: 'معاينة', text: 'نص كامل مطول لا يجب تكراره في الطبقات' }],
+    }],
+    evidence: { sources: [{ book_id: 1, page_id: 2, title: 'كتاب', text: 'نص كامل مطول' }] },
+  });
+  assert.equal('fullText' in norm.layers[0].items[0], false);
+  assert.equal(norm.evidenceSources[0].text, 'نص كامل مطول');
+});
+
+test('phase1-2: shamela_find injects sanitized user filters and DeepSeek uses tiered reasoning_effort', async () => {
+  llmMode = 'shamela_filters_and_tier';
+  capturedReasoningEfforts = [];
+  lastShamelaFindArgs = null;
+  try {
+    const start = await request(appDeepSeekPort, '/api/research/jobs', {
+      headers: accessHeaders,
+      body: {
+        question: 'مسألة فقهية في الحواشي',
+        options: {
+          serverIds: ['shamela'],
+          difficulty: 'invalid_enum',
+          field: 'footnotes',
+          author_query: 'ابْنُ تَيْمِيَّةَ',
+          book_query: 'مَجْمُوعُ الفَتَاوَى',
+          category_ids: [1, 2, 99, -1, 'bad', 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        },
+      },
+    });
+    assert.equal(start.status, 202);
+    const job = await pollJob(appDeepSeekPort, JSON.parse(start.body).jobId);
+    assert.equal(job.status, 'done');
+    assert.ok(lastShamelaFindArgs, 'expected shamela_find call');
+    assert.equal(lastShamelaFindArgs.field, 'footnotes');
+    assert.deepEqual(lastShamelaFindArgs.author_queries, ['ابن تيمية']);
+    assert.deepEqual(lastShamelaFindArgs.book_queries, ['مجموع الفتاوى']);
+    assert.deepEqual(lastShamelaFindArgs.category_ids, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(capturedReasoningEfforts, ['low', 'high']);
+  } finally {
+    llmMode = 'default';
+  }
 });
 
 test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped asset version rules', async () => {

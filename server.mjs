@@ -20,7 +20,11 @@ import {
 } from './src/core/arabic.mjs';
 import { parseCitationMarkdown, verifyCitationsInText } from './src/core/citations.mjs';
 import { translateAcademicContent } from './src/core/translation.mjs';
-import { getPublicSpecializations, getSpecializationById } from './src/domains/isced.mjs';
+import {
+  LEGACY_SPECIALIZATION_ALIASES,
+  getPublicSpecializations,
+  getSpecializationById,
+} from './src/domains/isced.mjs';
 import {
   ALLOWED_MCP_TOOLS,
   SHAMELA_CATEGORIES,
@@ -337,10 +341,11 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // 2b. All 21 ISCED-F specializations
+    // 2b. All 10 Research Hubs (ISCED-F consolidated) + legacy ID aliases
     if (pathname === '/api/specializations' && req.method === 'GET') {
       return sendJson(res, 200, {
         specializations: getPublicSpecializations(),
+        aliases: LEGACY_SPECIALIZATION_ALIASES,
         maxActiveServers: MAX_ACTIVE_SERVERS,
       });
     }
@@ -751,7 +756,7 @@ server.listen(cfg.PORT, cfg.HOST, () => {
   const availableCount = servers.filter((s) => s.available).length;
   console.log(`بيت الحكمة يعمل الآن على: http://${cfg.HOST}:${server.address().port}`);
   console.log(`وسيط المكتبة الشاملة (MCP): ${cfg.SHAMELA_MCP_URL}`);
-  console.log(`السجل الأكاديمي: ${availableCount}/${servers.length} خادم متاح · ${getPublicSpecializations().length} تخصصًا (ISCED-F)`);
+  console.log(`السجل الأكاديمي: ${availableCount}/${servers.length} خادم متاح · ${getPublicSpecializations().length} محورًا بحثيًا (ISCED-F)`);
   console.log(`حالة LLM API: ${llm.configured ? `مفعّل (${llm.provider} / ${llm.model})` : 'غير مضبوط (أضف مفتاح LLM API على الخادم لتفعيل البحث)'}`);
   console.log(`حالة الترجمة: ${tr.configured ? `مفعّل (${tr.provider} / ${tr.model})` : 'غير مضبوط'}`);
   console.log(`الحماية: Same-Origin CSRF · Security Headers/CSP · Daily Hybrid Cap: ${cfg.DAILY_HYBRID_LIMIT || '∞'} · Daily Translate Cap: ${cfg.DAILY_TRANSLATE_LIMIT || '∞'} · Access Token: ${cfg.APP_ACCESS_TOKEN ? 'مفعّل' : 'اختياري غير مضبوط'}`);

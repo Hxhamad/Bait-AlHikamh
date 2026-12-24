@@ -1,4 +1,5 @@
 import { getLlmConfig } from '../core/config.mjs';
+import { hasArabicScript, stripDiacriticsAndSyntax } from '../core/arabic.mjs';
 import { normalizeUpstreamError } from '../core/http-utils.mjs';
 import { parseCitationMarkdown, verifyCitationsInText } from '../core/citations.mjs';
 import { callAnthropicText, callGeminiText, callOpenAiCompatible } from '../core/llm.mjs';
@@ -29,11 +30,11 @@ export const LIBRARIAN_SYSTEM_PROMPT = `أنت موظف مكتبة مرجعي ه
 function buildAcademicSystemPrompt({ specialization, activeServers, isCustomStack }) {
   const serverListLines = activeServers.map((s) => `- ${s.id} (${s.nameAr}): ${s.systemGuidance}`).join('\n');
   const specSection = specialization
-    ? `التخصص الأكاديمي النشط: «${specialization.nameAr}» (ISCED-F ${specialization.code}).
-إرشاد التخصص: ${specialization.systemGuidanceAr}
+    ? `المحور البحثي النشط: «${specialization.nameAr}» (ISCED-F ${specialization.code}).
+إرشاد المحور: ${specialization.systemGuidanceAr}
 ملاحظة التغطية: ${specialization.coverageNoteAr}`
     : isCustomStack
-      ? 'الوضع النشط: هيكل خوادم مخصّص اختاره الطالب بحرية خارج قوالب التخصصات.'
+      ? 'الوضع النشط: هيكل خوادم مخصّص اختاره الطالب بحرية خارج قوالب المحاور البحثية.'
       : '';
 
   return `أنت باحث أكاديمي مرجعي هادئ وأمين في «بيت الحكمة»، تعمل للقراءة فقط وتلتزم بأعلى معايير الأمانة العلمية لطلبة الجامعات العربية.
@@ -45,7 +46,7 @@ ${serverListLines}
 قواعدك الصارمة الملزمة:
 1. المصداقية المصدرية المطلقة: استند حصريًا إلى النتائج المسترجعة من الأدوات المتاحة في هذه الجلسة؛ يُمنع اختلاق أي دراسة أو مرجع أو DOI أو PMID أو CVE أو إحصاءة أو رقم صفحة من الذاكرة.
 2. لغة الإجابة والمصطلحات: اكتب الإجابة بلغة عربية أكاديمية رصينة وواضحة، مع إبقاء المصطلحات العلمية الإنجليزية المفتاحية بين قوسين عند أول ذكر لها لتسهيل الدراسة والمراجعة.
-3. البحث العابر للغات: عند استدعاء خوادم أجنبية الفهرسة (عبر academic_search)، حوّل السؤال إلى مصطلحات أكاديمية إنجليزية دقيقة ومختصرة. وعند استدعاء الخوادم العربية (الشاملة، القرآن والتفسير، ويكي مصدر، أو ويكيبيديا مع lang=ar، أو DOAJ للمقالات العربية)، استخدم الصياغة العربية الأصيلة.
+3. البحث العابر للغات: عند استدعاء خوادم أجنبية الفهرسة (عبر academic_search)، حوّل السؤال إلى مصطلحات أكاديمية إنجليزية دقيقة ومختصرة. وعند استدعاء الخوادم العربية (الشاملة، القرآن والتفسير، ويكي مصدر، أو ويكيبيديا مع lang=ar، أو DOAJ/OpenAIRE للمقالات العربية)، استخدم الصياغة العربية الأصيلة.
 4. حفظ النصوص والأرقام: حافظ على الأرقام والنسب وقيم p-value وفترات الثقة (CI) والمعادلات والرموز الكيميائية ومعرّفات الدراسات (DOI/PMID/PMCID/NCT/CVE/arXiv) كما وردت حرفيًا.
 5. حدود التخصص: لا تصدر فتوى شرعية، ولا تشخيصًا أو وصفة طبية، ولا استشارةً قانونيةً ملزمة. إذا غابت المصادر أو كانت محمية بجدار دفع أو غير متاحة فصرّح بذلك بوضوح.
 6. التوثيق الحرفي: اختم كل معلومة أو فقرة مستندة إلى مصدر برابط citation.markdown المطابق حرفيًا لما أرجعته الأداة؛ يُمنع تعديل الروابط أو اختراع روابط جديدة.
@@ -60,7 +61,7 @@ function buildRestToolsDefinitions(activeRestServers) {
       type: 'function',
       function: {
         name: 'academic_search',
-        description: 'ابحث للقراءة فقط في خادم أكاديمي مفتوح نشط. مرّر مصطلحات إنجليزية دقيقة للخوادم الأجنبية، وعربية للخوادم العربية (wikisource_ar / wikipedia مع lang=ar / doaj).',
+        description: 'ابحث للقراءة فقط في خادم أكاديمي مفتوح نشط. مرّر مصطلحات إنجليزية دقيقة للخوادم الأجنبية، وعربية للخوادم العربية (wikisource_ar / wikipedia مع lang=ar / doaj / openaire).',
         parameters: {
           type: 'object',
           properties: {
@@ -80,7 +81,7 @@ function buildRestToolsDefinitions(activeRestServers) {
       type: 'function',
       function: {
         name: 'academic_open',
-        description: 'افتح السجل أو النص الكامل المفتوح لمصدر سبق العثور عليه (مثل PMCID في Europe PMC، أو PMID في PubMed، أو NCT في ClinicalTrials، أو رقم CVE أو CID أو آية قرآن).',
+        description: 'افتح السجل أو النص الكامل المفتوح لمصدر سبق العثور عليه (مثل PMCID في Europe PMC، أو NCT في ClinicalTrials، أو مقالة ويكيبيديا/ويكي مصدر، أو قطعة متحف المتروبوليتان، أو آية قرآن).',
         parameters: {
           type: 'object',
           properties: {
@@ -313,8 +314,14 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
     try {
       // 1. Shamela read-only MCP tools
       if (hasShamela && name.startsWith('shamela_')) {
-        const shamelaArgs = name === 'shamela_find' && !args.category_ids?.length && effectiveShamelaCategoryIds.length
-          ? { ...args, category_ids: effectiveShamelaCategoryIds }
+        const shamelaArgs = name === 'shamela_find'
+          ? {
+              ...args,
+              ...(!args.category_ids?.length && effectiveShamelaCategoryIds.length ? { category_ids: effectiveShamelaCategoryIds } : {}),
+              ...(options.field === 'footnotes' && !args.field ? { field: 'footnotes' } : {}),
+              ...(options.author_query?.trim() && !args.author_queries?.length ? { author_queries: [stripDiacriticsAndSyntax(options.author_query)] } : {}),
+              ...(options.book_query?.trim() && !args.book_queries?.length ? { book_queries: [stripDiacriticsAndSyntax(options.book_query)] } : {}),
+            }
           : args;
         const { data, cached, latencyMs } = await callShamelaTool(name, shamelaArgs, { signal });
         const struct = data.structured;
@@ -492,6 +499,7 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
             : 'يراجع النتائج ويستكمل التوثيق…',
       });
 
+      const stepReasoningEffort = llm.reasoningEffort || (llm.provider === 'deepseek' ? (step === 0 ? 'low' : 'high') : '');
       const reply = await callOpenAiCompatible({
         provider: llm.provider,
         baseUrl: endpointBase,
@@ -500,6 +508,7 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
         messages,
         tools: openAiTools,
         toolChoice: isFinalSynthesis ? 'none' : 'auto',
+        ...(stepReasoningEffort ? { reasoningEffort: stepReasoningEffort } : {}),
         signal,
       });
 
@@ -583,20 +592,37 @@ export async function runHybridAgent({ question, options = {}, onEvent = () => {
       })());
     }
 
+    let englishQuery = question;
+    const needsEnglishKeywords = hasArabicScript(question) && activeServers.some((s) => s.id !== 'shamela' && !s.languages.includes('ar'));
+    if (needsEnglishKeywords) {
+      try {
+        const kwPrompt = 'Translate this academic question into 3-6 concise English search keywords only. Return only the keywords, no punctuation or explanation.';
+        const kwRaw = llm.provider === 'gemini'
+          ? await callGeminiText({ apiKey: llm.apiKey, model: llm.model, systemPrompt: kwPrompt, userPrompt: question, temperature: 0, signal, timeoutMs: 12_000 })
+          : await callAnthropicText({ apiKey: llm.apiKey, model: llm.model, systemPrompt: kwPrompt, userPrompt: question, temperature: 0, maxTokens: 64, signal, timeoutMs: 12_000 });
+        const cleanedKw = String(kwRaw || '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if (cleanedKw && !hasArabicScript(cleanedKw)) englishQuery = cleanedKw;
+      } catch {
+        const asciiFallback = String(question || '').match(/[A-Za-z0-9][A-Za-z0-9.-]*/g)?.join(' ') || '';
+        if (asciiFallback) englishQuery = asciiFallback;
+      }
+    }
+
     for (const s of activeServers) {
       if (s.id === 'shamela') continue;
       const toolName = s.id === 'quran_mcp' ? 'quran_search' : 'academic_search';
+      const searchQuery = s.languages.includes('ar') ? question : englishQuery;
       tasks.push((async () => {
         onEvent({ type: 'tool_start', name: toolName, server: s.id });
         try {
           const { items, totalHits, cached, latencyMs } = await executeConnectorSearch(s.id, {
-            query: question,
+            query: searchQuery,
             limit: 4,
             filters: specialization?.domainFilters || {},
             signal,
           });
           for (const it of items) addExternalItem(it);
-          const entry = { name: toolName, server: s.id, args: { server: s.id, query: question }, cached, latencyMs, ok: true, summary: { count: totalHits, opened: items.length } };
+          const entry = { name: toolName, server: s.id, args: { server: s.id, query: searchQuery }, cached, latencyMs, ok: true, summary: { count: totalHits, opened: items.length } };
           toolTrail.push(entry);
           onEvent({ type: 'tool_end', ...entry });
           if (items.length) contextChunks.push(compactExternalItemsForLlm(s.id, items));
