@@ -6,7 +6,7 @@
     <title>بيت الحكمة — وكيل البحث الأكاديمي العربي الموثّق</title>
     <meta
       name="description"
-      content="بيت الحكمة: وكيل بحث أكاديمي عربي للقراءة فقط عبر ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية، مع تحقق حتمي من الإحالات وعرض النص الأصلي مقابل الترجمة."
+      content="بيت الحكمة: وكيل بحث أكاديمي عربي للقراءة فقط عبر ٢٨ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية، مع تحقق حتمي من الإحالات وعرض النص الأصلي مقابل الترجمة."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20270107" />
+    <link rel="stylesheet" href="/styles.css?v=20270120" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -28,7 +28,16 @@
             class="tool-text-btn history-mobile-btn"
             id="btnHistory"
             aria-label="سجل جلسات المطالعة"
+            aria-expanded="false"
+            aria-controls="historyDrawer"
           >السجل</button>
+
+          <button
+            type="button"
+            class="tool-text-btn examples-mobile-btn"
+            id="btnExamplesMobile"
+            aria-label="نماذج البحث"
+          >نماذج</button>
 
           <a href="/" class="brand-link" id="brandHome" title="بيت الحكمة — الرئيسية">
             <span class="brand-name">بيت الحكمة</span>
@@ -38,7 +47,7 @@
         <nav class="site-nav" aria-label="التنقل الرئيسي">
           <button type="button" class="nav-link" id="navHome" aria-current="page">الرئيسية</button>
           <button type="button" class="nav-link" id="navExamples">نماذج البحث</button>
-          <button type="button" class="nav-link" id="navHistory">السجل</button>
+          <button type="button" class="nav-link" id="navHistory" aria-expanded="false" aria-controls="historyDrawer">السجل</button>
           <button type="button" class="nav-link" id="navAbout">عن بيت الحكمة</button>
         </nav>
 
@@ -94,7 +103,7 @@
                 <span class="hero-eyebrow">بحث أكاديمي عربي موثّق · للقراءة فقط</span>
                 <h1 class="welcome-title" id="heroHeading">ابحث في العلوم والمعرفة العربية والعالمية بثقةٍ وهدوء</h1>
                 <p class="welcome-subtitle">
-                  اسأل بالعربية عبر <strong>١٠ محاور بحثية أكاديمية</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
+                  اسأل بالعربية عبر <strong>١٠ محاور بحثية أكاديمية</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من ٢٨ قاعدة بيانات ومكتبة معرفية مفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
                 </p>
                 <div class="welcome-meta" id="welcomeMeta">
                   <span id="welcomeServersMeta">١٠ محاور بحثية — قراءة فقط</span>
@@ -168,7 +177,7 @@
               </div>
               <div class="footer-links">
                 <button type="button" class="footer-link" id="footerAbout">عن بيت الحكمة</button>
-                <button type="button" class="footer-link" id="footerHistory">سجل المطالعات</button>
+                <button type="button" class="footer-link" id="footerHistory" aria-expanded="false" aria-controls="historyDrawer">سجل المطالعات</button>
                 <button type="button" class="footer-link" id="footerNewChat">بحث جديد</button>
               </div>
             </footer>
@@ -183,6 +192,7 @@
                 <textarea
                   id="promptInput"
                   rows="1"
+                  maxlength="4000"
                   placeholder="اكتب سؤالك الأكاديمي أو عبارتَك للبحث…"
                   aria-label="عبارة البحث أو السؤال"
                   autocomplete="off"
@@ -227,17 +237,17 @@
               <!-- Collapsible Scope & Multi-Source Stack Panel -->
               <div class="scope-panel" id="scopePanel" hidden>
                 <div class="scope-tabs" role="tablist" aria-label="وضع اختيار المصادر">
-                  <button type="button" role="tab" class="scope-tab active" id="tabBtnDomain" data-stab="domain" aria-selected="true">
+                  <button type="button" role="tab" class="scope-tab active" id="tabBtnDomain" data-stab="domain" aria-selected="true" aria-controls="scopeTabDomain" tabindex="0">
                     التخصص الأكاديمي
                   </button>
-                  <button type="button" role="tab" class="scope-tab" id="tabBtnCustom" data-stab="custom" aria-selected="false">
+                  <button type="button" role="tab" class="scope-tab" id="tabBtnCustom" data-stab="custom" aria-selected="false" aria-controls="scopeTabCustom" tabindex="-1">
                     هيكل خوادم مخصّص
                   </button>
                 </div>
 
                 <div class="scope-body">
                   <!-- Mode A: 10 ISCED-F Academic Hubs -->
-                  <div id="scopeTabDomain" class="scope-pane">
+                  <div id="scopeTabDomain" class="scope-pane" role="tabpanel" aria-labelledby="tabBtnDomain" tabindex="0">
                     <div class="scope-field">
                       <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
                       <select id="specializationSelect">
@@ -250,7 +260,7 @@
                   </div>
 
                   <!-- Mode B: Independent Custom Server Stack -->
-                  <div id="scopeTabCustom" class="scope-pane" hidden>
+                  <div id="scopeTabCustom" class="scope-pane" role="tabpanel" aria-labelledby="tabBtnCustom" tabindex="0" hidden>
                     <div class="custom-stack-head">
                       <span class="custom-stack-desc">اختر أي توليفة مستقلة من الخوادم المفحوصة بغض النظر عن التخصص:</span>
                       <span class="custom-stack-count" id="customServerCount">٠ / ٥</span>
@@ -327,24 +337,30 @@
           </div>
 
           <div class="reader-toolbar">
-            <div class="reader-tabs" role="tablist">
-              <button type="button" role="tab" class="reader-tab active" data-rtab="body" aria-selected="true" id="readerBodyTab">
+            <div class="reader-tabs" role="tablist" aria-label="أوضاع عرض المصدر">
+              <button type="button" role="tab" class="reader-tab active" data-rtab="body" aria-selected="true" aria-controls="readerProse" tabindex="0" id="readerBodyTab">
                 المتن
               </button>
-              <button type="button" role="tab" class="reader-tab" data-rtab="footnotes" aria-selected="false" id="readerFootnotesTab">
+              <button type="button" role="tab" class="reader-tab" data-rtab="footnotes" aria-selected="false" aria-controls="readerFootnotes" tabindex="-1" id="readerFootnotesTab">
                 حاشية المحقق
               </button>
-              <button type="button" role="tab" class="reader-tab" data-rtab="translated" aria-selected="false" id="readerTranslatedTab" hidden>
+              <button type="button" role="tab" class="reader-tab" data-rtab="translated" aria-selected="false" aria-controls="readerTranslated" tabindex="-1" id="readerTranslatedTab" hidden>
                 الترجمة العربية
               </button>
-              <button type="button" role="tab" class="reader-tab" data-rtab="original" aria-selected="false" id="readerOriginalTab" hidden>
+              <button type="button" role="tab" class="reader-tab" data-rtab="original" aria-selected="false" aria-controls="readerProse" tabindex="-1" id="readerOriginalTab" hidden>
                 النص الأصلي
               </button>
-              <button type="button" role="tab" class="reader-tab" data-rtab="parallel" aria-selected="false" id="readerParallelTab" hidden>
+              <button type="button" role="tab" class="reader-tab" data-rtab="parallel" aria-selected="false" aria-controls="readerParallel" tabindex="-1" id="readerParallelTab" hidden>
                 مقابل
               </button>
-              <button type="button" role="tab" class="reader-tab" data-rtab="ext-notes" aria-selected="false" id="readerExtNotesTab" hidden>
+              <button type="button" role="tab" class="reader-tab" data-rtab="ext-notes" aria-selected="false" aria-controls="readerExtNotes" tabindex="-1" id="readerExtNotesTab" hidden>
                 بيانات وملاحظات المصدر
+              </button>
+              <button type="button" role="tab" class="reader-tab" data-rtab="ocr-clean" aria-selected="false" aria-controls="readerOcrPanel" tabindex="-1" id="readerOcrCleanTab" hidden>
+                تنقيح نص OCR
+              </button>
+              <button type="button" role="tab" class="reader-tab" data-rtab="local-ocr" aria-selected="false" aria-controls="readerLocalOcrPanel" tabindex="-1" id="readerLocalOcrTab" hidden>
+                قراءة الصفحة (OCR محلي)
               </button>
             </div>
             <div class="reader-nav" id="readerPageNav">
@@ -354,16 +370,16 @@
           </div>
 
           <div class="reader-body" id="readerBody">
-            <div class="reader-loading" id="readerLoading" hidden>
+            <div class="reader-loading" id="readerLoading" role="status" aria-live="polite" hidden>
               <span class="quiet-rule" aria-hidden="true"></span>
               <span id="readerLoadingText">يفتح الصفحة من المصدر…</span>
             </div>
-            <article class="reader-prose" id="readerProse"></article>
+            <article class="reader-prose" id="readerProse" role="tabpanel" aria-labelledby="readerBodyTab"></article>
             <button type="button" class="btn btn-secondary btn-sm reader-more-btn" id="btnReaderMore" hidden>تحميل بقية الصفحة</button>
-            <article class="reader-prose reader-footnotes" id="readerFootnotes" hidden></article>
-            <article class="reader-prose" id="readerTranslated" hidden></article>
-            <article class="reader-prose reader-footnotes" id="readerExtNotes" hidden></article>
-            <div class="reader-parallel" id="readerParallel" hidden>
+            <article class="reader-prose reader-footnotes" id="readerFootnotes" role="tabpanel" aria-labelledby="readerFootnotesTab" hidden></article>
+            <article class="reader-prose" id="readerTranslated" role="tabpanel" aria-labelledby="readerTranslatedTab" hidden></article>
+            <article class="reader-prose reader-footnotes" id="readerExtNotes" role="tabpanel" aria-labelledby="readerExtNotesTab" hidden></article>
+            <div class="reader-parallel" id="readerParallel" role="tabpanel" aria-labelledby="readerParallelTab" hidden>
               <section class="reader-parallel-col">
                 <h3 class="reader-parallel-head">الترجمة العربية</h3>
                 <div class="reader-prose" id="readerParallelAr"></div>
@@ -373,6 +389,34 @@
                 <div class="reader-prose ltr-prose" id="readerParallelOrig"></div>
               </section>
             </div>
+            <div class="reader-ocr-panel" id="readerOcrPanel" role="tabpanel" aria-labelledby="readerOcrCleanTab" hidden>
+              <p class="reader-ocr-disclaimer" id="readerOcrDisclaimer">تنقيح آلي لنص OCR لتسهيل القراءة فقط — راجع صورة الصفحة الأصلية في أرشيف الإنترنت قبل الاقتباس.</p>
+              <div class="reader-parallel">
+                <section class="reader-parallel-col">
+                  <h3 class="reader-parallel-head">النص المنقّح (للقراءة)</h3>
+                  <div class="reader-prose" id="readerOcrCleaned"></div>
+                </section>
+                <section class="reader-parallel-col">
+                  <h3 class="reader-parallel-head">النص الخام (OCR)</h3>
+                  <div class="reader-prose" id="readerOcrRaw"></div>
+                </section>
+              </div>
+            </div>
+            <div class="reader-local-ocr" id="readerLocalOcrPanel" role="tabpanel" aria-labelledby="readerLocalOcrTab" hidden>
+              <div class="reader-local-ocr-bar">
+                <label for="localOcrPageInput">رقم الصفحة:</label>
+                <input type="number" id="localOcrPageInput" min="0" max="9999" step="1" inputmode="numeric" value="0" />
+                <label for="localOcrScriptSelect">الخط:</label>
+                <select id="localOcrScriptSelect" aria-label="خط النص في الصورة">
+                  <option value="auto">تلقائي</option>
+                  <option value="arabic">عربي</option>
+                  <option value="latin">لاتيني</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnRunLocalOcr">قراءة الصورة</button>
+              </div>
+              <p class="reader-ocr-disclaimer" id="readerLocalOcrMeta" role="status" aria-live="polite">قراءة محلية لصورة الصفحة عبر OpenCV ثم Kraken / Tesseract / RapidOCR بلا LLM وبلا VLM.</p>
+              <article class="reader-prose" id="readerLocalOcrProse"></article>
+            </div>
           </div>
 
           <div class="reader-footer">
@@ -380,6 +424,9 @@
               <button type="button" class="btn btn-secondary btn-sm" id="btnCopyCiteAr">نسخ العزو</button>
               <button type="button" class="btn btn-secondary btn-sm" id="btnCopyCiteMd">Markdown</button>
             </div>
+            <a class="reader-external-link" id="readerPageScanLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              فتح صورة الصفحة الأصلية
+            </a>
             <a class="reader-external-link" id="readerExternalLink" href="#" target="_blank" rel="noopener noreferrer">
               فتح رابط المصدر
             </a>
@@ -411,7 +458,7 @@
         <div class="modal-card" role="dialog" aria-labelledby="aboutModalTitle" aria-modal="true">
           <h2 class="modal-title" id="aboutModalTitle">عن بيت الحكمة</h2>
           <p class="modal-text">
-            <strong>بيت الحكمة</strong> وكيل بحث أكاديمي عربي يعمل بوضع <strong>القراءة فقط</strong> عبر ١٩ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية (ISCED-F).
+            <strong>بيت الحكمة</strong> وكيل بحث أكاديمي عربي يعمل بوضع <strong>القراءة فقط</strong> عبر ٢٨ قاعدة بيانات ومكتبة معرفية مفتوحة في ١٠ محاور بحثية أكاديمية (ISCED-F).
           </p>
           <ul class="modal-list">
             <li>يتحقق حتميًا من كل رابط وإحالة مقابل القوائم البيضاء لكل خادم وسجلات الأدوات الفعلية.</li>
@@ -428,6 +475,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20270107"></script>
+    <script type="module" src="/app.js?v=20270120"></script>
   </body>
 </html>

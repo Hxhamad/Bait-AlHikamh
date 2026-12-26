@@ -1,15 +1,34 @@
 import { isAllowedLlmBaseUrl } from './config.mjs';
-import { normalizeUpstreamError, waitForUpstreamRetry, withUpstreamTimeout } from './http-utils.mjs';
+import {
+  normalizeUpstreamError,
+  readResponseTextWithLimit,
+  waitForUpstreamRetry,
+  withUpstreamTimeout,
+} from './http-utils.mjs';
+
+const LLM_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 
 export async function fetchLlmJson(url, init, { apiKey, providerLabel, signal, timeoutMs }) {
+  const deadline = Date.now() + Math.max(1_000, Number(timeoutMs) || 60_000);
   for (let attempt = 0; attempt < 2; attempt++) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw Object.assign(new Error('انقطع الاتصال أو انتهت مهلة الطلب مؤقتًا. أعد المحاولة بعد لحظات.'), { status: 504 });
+    }
     try {
-      return await withUpstreamTimeout(signal, timeoutMs, async (requestSignal) => {
-        const res = await fetch(url, { ...init, signal: requestSignal });
-        const text = await res.text();
+      return await withUpstreamTimeout(signal, remainingMs, async (requestSignal) => {
+        const res = await fetch(url, { ...init, redirect: 'manual', signal: requestSignal });
+        if (res.status >= 300 && res.status < 400) {
+          await res.body?.cancel?.().catch(() => {});
+          throw Object.assign(new Error(`رُفضت إعادة التوجيه من ${providerLabel} لحماية بيانات الاعتماد.`), {
+            status: 502,
+            code: 'DISALLOWED_REDIRECT',
+          });
+        }
+        const { text } = await readResponseTextWithLimit(res, LLM_RESPONSE_MAX_BYTES, { truncate: false });
         let data;
         try {
-          data = JSON.parse(text);
+          data = text ? JSON.parse(text) : {};
         } catch {
           data = {};
         }
@@ -26,8 +45,10 @@ export async function fetchLlmJson(url, init, { apiKey, providerLabel, signal, t
         return data;
       });
     } catch (err) {
-      if (attempt === 0 && !signal?.aborted && (err?.status === 429 || err?.status === 503)) {
-        await waitForUpstreamRetry(Math.min(err.retryAfterMs || 750, 3_000), signal);
+      const budgetLeft = deadline - Date.now();
+      if (attempt === 0 && !signal?.aborted && (err?.status === 429 || err?.status === 503) && budgetLeft > 1_500) {
+        const waitMs = Math.min(err.retryAfterMs || 750, 3_000, Math.max(0, budgetLeft - 1_000));
+        await waitForUpstreamRetry(waitMs, signal);
         continue;
       }
       const error = normalizeUpstreamError(err, apiKey);

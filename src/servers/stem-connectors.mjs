@@ -1,5 +1,5 @@
 import { resolveConnectorBaseUrl } from '../core/config.mjs';
-import { buildCitationMarkdown } from '../core/citations.mjs';
+import { buildCitationMarkdown, trimLabelAtBoundary } from '../core/citations.mjs';
 import {
   extractXmlBlocks,
   extractXmlTagText,
@@ -7,9 +7,12 @@ import {
   fetchTextSafe,
   fetchTextWithAllowedHosts,
   stripHtmlAndXml,
+  waitForUpstreamRetry,
 } from '../core/http-utils.mjs';
 import { DOI_RE, formatAuthors, makeEvidenceItem, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
 import { extractArxivHtmlFullText, resolveFullTextByDoi } from './fulltext-kit.mjs';
+
+export const ARXIV_MIN_INTERVAL_MS = 3_000;
 
 const ARXIV_ID_RE = /^(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
 const ARXIV_URL_RE = /^https:\/\/arxiv\.org\/abs\/(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
@@ -26,24 +29,47 @@ function isAllowedArxivHtmlUrl(urlStr) {
 }
 
 const ARXIV_STOPWORDS = new Set([
-  'in', 'of', 'for', 'the', 'and', 'or', 'andnot', 'not', 'with', 'on', 'to',
+  'a', 'i', 'in', 'of', 'for', 'the', 'and', 'or', 'andnot', 'not', 'with', 'on', 'to',
   'by', 'from', 'at', 'is', 'are', 'as', 'about', 'into', 'via', 'using',
 ]);
 
-function buildArxivSearchExpr(query) {
-  const tokens = String(query || '')
-    .replace(/[()[\]{}"'^~*?:\\/+!-]/g, ' ')
+function buildArxivSearchExpr(query, { operator = 'AND' } = {}) {
+  let raw = String(query || '');
+  const clauses = [];
+  raw = raw.replace(/"([^"]{2,80})"/g, (_m, inner) => {
+    const cleanInner = inner.replace(/[()[\]{}^~*?:\\/+!]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cleanInner) clauses.push(`all:"${cleanInner}"`);
+    return ' ';
+  });
+  // Preserve classic CS/math notation tokens before stripping operator punctuation
+  raw = raw.replace(/\bC\+\+/gi, ' __TOK_CPP__ ').replace(/\bC#/gi, ' __TOK_CSHARP__ ').replace(/\bA\*/g, ' __TOK_ASTAR__ ');
+  const tokens = raw
+    .replace(/[()[\]{}"'^~*?:\\/+!]/g, ' ')
     .split(/\s+/)
-    .map((w) => w.trim())
-    .filter((w) => w.length >= 2 && !ARXIV_STOPWORDS.has(w.toLowerCase()))
+    .map((w) => w.replace(/^-+|-+$/g, '').trim())
+    .filter((w) => {
+      if (!w) return false;
+      if (w.startsWith('__TOK_')) return true;
+      if (ARXIV_STOPWORDS.has(w.toLowerCase())) return false;
+      return w.length >= 2 || /^[A-Za-z0-9]$/.test(w);
+    })
     .slice(0, 8);
-  if (!tokens.length) return '';
-  if (tokens.length === 1) return `all:${tokens[0]}`;
-  return `(${tokens.map((w) => `all:${w}`).join(' AND ')})`;
+  const toClause = (w) => {
+    if (w === '__TOK_CPP__') return 'all:"C++"';
+    if (w === '__TOK_CSHARP__') return 'all:"C#"';
+    if (w === '__TOK_ASTAR__') return 'all:"A*"';
+    return w.includes('-') ? `all:"${w}"` : `all:${w}`;
+  };
+  for (const w of tokens) clauses.push(toClause(w));
+  if (!clauses.length) return '';
+  if (clauses.length === 1) return clauses[0];
+  return `(${clauses.join(` ${operator} `)})`;
 }
 
 function parseArxivFeed(xml) {
-  return extractXmlBlocks(xml, 'entry').map((entry) => {
+  return extractXmlBlocks(xml, 'entry')
+    .filter((entry) => !/arxiv\.org\/api\/errors/i.test(extractXmlTagText(entry, 'id')))
+    .map((entry) => {
     const rawId = extractXmlTagText(entry, 'id');
     const idMatch = rawId.match(/abs\/([A-Za-z0-9._/-]+?)(?:v\d+)?$/);
     const arxivId = idMatch ? idMatch[1] : rawId.split('/').pop();
@@ -69,7 +95,7 @@ function parseArxivFeed(xml) {
       canOpenFull: Boolean(ARXIV_ID_RE.test(canonicalId)),
       contentDepth: 'abstract_only',
       identifiers: { arxivId: canonicalId },
-      citation: buildCitationMarkdown(`${title.slice(0, 55)} (arXiv:${canonicalId})`, url, [ARXIV_URL_RE]),
+      citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)} (arXiv:${canonicalId})`, url, [ARXIV_URL_RE]),
     });
   });
 }
@@ -93,22 +119,38 @@ export const arxivConnector = {
     const queryExpr = buildArxivSearchExpr(query);
     if (!queryExpr) return { items: [], totalHits: 0, cached: false, latencyMs: 0 };
     const catExpr = filters.arxivCategory ? ` AND (${filters.arxivCategory})` : '';
+    const maxResults = String(Math.min(Math.max(limit, 1), 8));
     const params = new URLSearchParams({
       search_query: `${queryExpr}${catExpr}`,
       start: '0',
-      max_results: String(Math.min(Math.max(limit, 1), 8)),
+      max_results: maxResults,
+      sortBy: 'relevance',
+      sortOrder: 'descending',
     });
     return withConnectorResilience({
       id: 'arxiv',
       cache,
       cacheKey: `arxiv:s:${params.toString()}`,
       ttlMs: 10 * 60_000,
-      minIntervalMs: 350,
+      minIntervalMs: ARXIV_MIN_INTERVAL_MS,
       signal,
-      fetcher: async () => {
-        const { text } = await fetchTextSafe(`${base}?${params.toString()}`, {}, { label: 'arXiv', signal, timeoutMs: 18_000 });
-        const items = parseArxivFeed(text);
-        return { items, totalHits: items.length };
+      fetcher: async (upstreamSignal) => {
+        const effSignal = upstreamSignal || signal;
+        let { text } = await fetchTextSafe(`${base}?${params.toString()}`, {}, { label: 'arXiv', signal: effSignal, timeoutMs: 18_000 });
+        let items = parseArxivFeed(text);
+        if (items.length === 0 && queryExpr.includes(' AND ')) {
+          const orExpr = buildArxivSearchExpr(query, { operator: 'OR' });
+          if (orExpr && orExpr !== queryExpr) {
+            await waitForUpstreamRetry(ARXIV_MIN_INTERVAL_MS, effSignal);
+            const orParams = new URLSearchParams(params);
+            orParams.set('search_query', `${orExpr}${catExpr}`);
+            ({ text } = await fetchTextSafe(`${base}?${orParams.toString()}`, {}, { label: 'arXiv', signal: effSignal, timeoutMs: 18_000 }));
+            items = parseArxivFeed(text);
+          }
+        }
+        const totalMatch = extractXmlTagText(text, 'opensearch:totalResults');
+        const totalHits = /^\d+$/.test(totalMatch) ? Number(totalMatch) : items.length;
+        return { items, totalHits };
       },
     });
   },
@@ -124,6 +166,7 @@ export const arxivConnector = {
       cache,
       cacheKey: `arxiv:o:${arxivId}`,
       ttlMs: 15 * 60_000,
+      minIntervalMs: ARXIV_MIN_INTERVAL_MS,
       asRecord: true,
       signal,
       fetcher: async () => {
@@ -185,7 +228,7 @@ export const arxivConnector = {
           ...(hasFull ? { fullTextSource } : {}),
           footnotes: noteText,
           metadata: { arxivId },
-          citation: buildCitationMarkdown(`${title.slice(0, 55)} (arXiv:${arxivId})`, url, [ARXIV_URL_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)} (arXiv:${arxivId})`, url, [ARXIV_URL_RE]),
         };
       },
     });
@@ -225,15 +268,20 @@ export const nvdConnector = {
   supportsOpen: false,
   supportedFilters: ['difficulty'],
   systemGuidance: 'لـ NIST NVD: أثبت معرّف CVE ودرجة CVSS وشدة الخطورة وتاريخ النشر حرفيًا.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('NVD_API_URL', 'https://services.nvd.nist.gov/rest/json/cves/2.0');
     const apiKey = (process.env.NVD_API_KEY || '').trim();
     const maxRows = Math.min(Math.max(limit, 1), 8);
+    const cleanQuery = String(query || '').trim();
+    const isExactCve = /CVE-\d{4}-\d{4,}/i.test(cleanQuery);
+    const fetchSize = isExactCve ? Math.max(maxRows, 10) : Math.min(Math.max(maxRows * 5, 50), 100);
     const params = new URLSearchParams({
-      keywordSearch: String(query || '').trim(),
-      resultsPerPage: String(Math.max(maxRows, 10)),
-      noRejected: '',
+      keywordSearch: cleanQuery,
+      resultsPerPage: String(fetchSize),
     });
+    if (filters?.cvssV3Severity && /^(?:LOW|MEDIUM|HIGH|CRITICAL)$/i.test(String(filters.cvssV3Severity))) {
+      params.set('cvssV3Severity', String(filters.cvssV3Severity).toUpperCase());
+    }
     return withConnectorResilience({
       id: 'nvd',
       cache,
@@ -241,12 +289,51 @@ export const nvdConnector = {
       ttlMs: 10 * 60_000,
       minIntervalMs: 600,
       signal,
-      fetcher: async () => {
-        const { data } = await fetchJsonSafe(`${base}?${params.toString()}`, {
-          headers: apiKey ? { apiKey } : {},
-        }, { label: 'NIST NVD', secretToRedact: apiKey, signal });
-        const vulns = (Array.isArray(data?.vulnerabilities) ? data.vulnerabilities : [])
-          .sort((a, b) => String(b?.cve?.published || '').localeCompare(String(a?.cve?.published || '')))
+      fetcher: async (upstreamSignal) => {
+        const effectiveSignal = upstreamSignal || signal;
+        const headers = apiKey ? { apiKey } : {};
+        let { data } = await fetchJsonSafe(`${base}?${params.toString()}`, { headers }, {
+          label: 'NIST NVD',
+          secretToRedact: apiKey,
+          signal: effectiveSignal,
+        });
+        let rawVulns = Array.isArray(data?.vulnerabilities) ? data.vulnerabilities : [];
+        const totalResults = Number(data?.totalResults || rawVulns.length);
+        // NVD returns CVEs oldest-first; merge page-1 sample with trailing recent window so critical classic CVEs stay visible
+        if (!isExactCve && totalResults > rawVulns.length && !effectiveSignal?.aborted) {
+          const tailParams = new URLSearchParams(params);
+          tailParams.set('startIndex', String(Math.max(0, totalResults - fetchSize)));
+          try {
+            const tail = await fetchJsonSafe(`${base}?${tailParams.toString()}`, { headers }, {
+              label: 'NIST NVD',
+              secretToRedact: apiKey,
+              signal: effectiveSignal,
+            });
+            const tailVulns = Array.isArray(tail?.data?.vulnerabilities) ? tail.data.vulnerabilities : [];
+            if (tailVulns.length) {
+              const seenIds = new Set();
+              const merged = [];
+              for (const entry of [...tailVulns, ...rawVulns]) {
+                const cid = String(entry?.cve?.id || '');
+                if (!cid || seenIds.has(cid)) continue;
+                seenIds.add(cid);
+                merged.push(entry);
+              }
+              rawVulns = merged;
+            }
+          } catch (err) {
+            if (effectiveSignal?.aborted) throw err;
+          }
+        }
+        const sevRank = (v) => {
+          const s = String(resolveCvssMetric(v?.cve?.metrics)?.severity || '').toUpperCase();
+          return s === 'CRITICAL' ? 4 : s === 'HIGH' ? 3 : s === 'MEDIUM' ? 2 : s === 'LOW' ? 1 : 0;
+        };
+        const vulns = rawVulns
+          .sort((a, b) => (
+            String(b?.cve?.published || '').localeCompare(String(a?.cve?.published || ''))
+            || (sevRank(b) - sevRank(a))
+          ))
           .slice(0, maxRows);
         const items = vulns.map((v) => {
           const cve = v.cve || {};
@@ -306,7 +393,7 @@ export const ostiConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ OSTI.GOV: تقارير وزارة الطاقة الأمريكية في الطاقة والبترول والهندسة والفيزياء. استخدم academic_open عند توفر DOI.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('OSTI_API_URL', 'https://www.osti.gov/api/v1/records');
     const params = new URLSearchParams({
       q: String(query || '').trim(),
@@ -345,7 +432,7 @@ export const ostiConnector = {
             canOpenFull: Boolean(doi),
             contentDepth: 'abstract_only',
             identifiers: { ostiId, doi },
-            citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [OSTI_URL_RE, DOI_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, url, [OSTI_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: items.length };
@@ -401,7 +488,7 @@ export const ostiConnector = {
           ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
           footnotes: doiFullTextNote(resolved),
           metadata: { ostiId, doi },
-          citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [OSTI_URL_RE, DOI_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, url, [OSTI_URL_RE, DOI_RE]),
         };
       },
     });
@@ -419,13 +506,19 @@ export const pubchemConnector = {
   isAvailable: () => true,
   rateLimitNote: 'مجاني بلا مفتاح (PUG REST API)',
   allowedCitationPatterns: [PUBCHEM_URL_RE],
-  supportsOpen: false,
+  supportsOpen: true,
   supportedFilters: ['difficulty'],
-  systemGuidance: 'لـ PubChem: مرّر اسم المركّب الكيميائي بالإنجليزية (مثل aspirin أو caffeine) وأثبت الصيغة الجزيئية وCID حرفيًا.',
+  systemGuidance: 'لـ PubChem: مرّر اسم المركّب الكيميائي بالإنجليزية (مثل aspirin أو caffeine) وأثبت الصيغة الجزيئية وCID ورموز GHS للسمية عند فتح السجل.',
   async search({ query, signal, cache }) {
     const base = resolveConnectorBaseUrl('PUBCHEM_API_URL', 'https://pubchem.ncbi.nlm.nih.gov/rest/pug');
-    const name = String(query || '').replace(/[؟?!.,،؛:]+$/g, '').trim();
-    if (!name) return { items: [], totalHits: 0, cached: false, latencyMs: 0 };
+    const name = String(query || '')
+      .replace(/[/\\?#]/g, ' ')
+      .replace(/[؟?!.,،؛:]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!name || /^\.+$/.test(name) || /[\u0600-\u06FF]/.test(name)) {
+      return { items: [], totalHits: 0, cached: false, latencyMs: 0 };
+    }
     return withConnectorResilience({
       id: 'pubchem',
       cache,
@@ -467,13 +560,84 @@ export const pubchemConnector = {
             lang: 'en',
             text,
             openAccess: true,
-            canOpenFull: false,
+            canOpenFull: Boolean(/^\d+$/.test(cid)),
             contentDepth: 'structured_record',
             identifiers: { cid, formula: p.MolecularFormula || '' },
             citation: buildCitationMarkdown(`${title} (CID:${cid})`, url, [PUBCHEM_URL_RE]),
           });
         });
         return { items, totalHits: items.length };
+      },
+    });
+  },
+  async open({ id, signal, cache }) {
+    const cid = String(id || '').trim();
+    if (!/^\d{1,12}$/.test(cid)) {
+      throw Object.assign(new Error('معرّف المركّب CID غير صالح.'), { status: 400 });
+    }
+    const base = resolveConnectorBaseUrl('PUBCHEM_API_URL', 'https://pubchem.ncbi.nlm.nih.gov/rest/pug');
+    const viewBase = base.replace(/\/pug\/?$/i, '/pug_view');
+    return withConnectorResilience({
+      id: 'pubchem',
+      cache,
+      cacheKey: `pubchem:o:${cid}`,
+      ttlMs: 20 * 60_000,
+      asRecord: true,
+      signal,
+      fetcher: async () => {
+        const [{ data: propData }, ghsData] = await Promise.all([
+          fetchJsonSafe(`${base}/compound/cid/${cid}/property/Title,MolecularFormula,MolecularWeight,IUPACName,ConnectivitySMILES/JSON`, {}, { label: 'PubChem', signal }),
+          fetchJsonSafe(`${viewBase}/data/compound/${cid}/JSON?heading=GHS+Classification`, {}, { label: 'PubChem GHS', signal })
+            .then((r) => r.data)
+            .catch(() => null),
+        ]);
+        const p = propData?.PropertyTable?.Properties?.[0];
+        if (!p) throw Object.assign(new Error('لم يُعثر على المركّب في PubChem.'), { status: 404 });
+        const ghsStrings = [];
+        const walkInfo = (node) => {
+          if (!node || ghsStrings.length >= 12) return;
+          if (Array.isArray(node.Information)) {
+            for (const info of node.Information) {
+              const vals = info?.Value?.StringWithMarkup || [];
+              for (const v of vals) {
+                const s = String(v?.String || '').trim();
+                if (s && ghsStrings.length < 12) ghsStrings.push(s);
+              }
+            }
+          }
+          if (Array.isArray(node.Section)) {
+            for (const sub of node.Section) walkInfo(sub);
+          }
+        };
+        walkInfo(ghsData?.Record);
+        const title = p.Title || `CID:${cid}`;
+        const text = [
+          `CID: ${cid}`,
+          p.MolecularFormula ? `Molecular Formula: ${p.MolecularFormula}` : '',
+          p.MolecularWeight ? `Molecular Weight: ${p.MolecularWeight} g/mol` : '',
+          p.IUPACName ? `IUPAC Name: ${p.IUPACName}` : '',
+          p.ConnectivitySMILES ? `SMILES: ${p.ConnectivitySMILES}` : '',
+          ghsStrings.length ? `\nGHS Hazard & Safety:\n${[...new Set(ghsStrings)].map((s) => `- ${s}`).join('\n')}` : '',
+        ].filter(Boolean).join('\n');
+        const url = `https://pubchem.ncbi.nlm.nih.gov/compound/${cid}`;
+        return {
+          id: `pubchem:${cid}`,
+          recordId: cid,
+          serverId: 'pubchem',
+          serverNameAr: 'PubChem',
+          title,
+          originalTitle: title,
+          author: 'NCBI PubChem',
+          year: '',
+          venue: 'PubChem PUG REST / View',
+          lang: 'en',
+          text,
+          originalText: text,
+          contentDepth: 'structured_record',
+          footnotes: ghsStrings.length ? 'يتضمن بيانات التصنيف والسلامة الكيميائية (GHS).' : 'بيانات بنيوية وفيزيائية رسمية من PubChem.',
+          metadata: { cid, formula: p.MolecularFormula || '' },
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)} (CID:${cid})`, url, [PUBCHEM_URL_RE]),
+        };
       },
     });
   },
@@ -493,10 +657,11 @@ export const gbifConnector = {
   supportsOpen: false,
   supportedFilters: ['difficulty'],
   systemGuidance: 'لـ GBIF: استخدم الاسم العلمي اللاتيني أو الإنجليزي للنوع وحافظ على التصنيف الحيوي حرفيًا.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('GBIF_API_URL', 'https://api.gbif.org/v1');
     const params = new URLSearchParams({
       q: String(query || '').trim(),
+      status: 'ACCEPTED',
       limit: String(Math.min(Math.max(limit, 1), 8)),
     });
     return withConnectorResilience({
@@ -506,8 +671,16 @@ export const gbifConnector = {
       ttlMs: 10 * 60_000,
       signal,
       fetcher: async () => {
-        const { data } = await fetchJsonSafe(`${base}/species/search?${params.toString()}`, {}, { label: 'GBIF', signal });
-        const rows = Array.isArray(data?.results) ? data.results : [];
+        let { data } = await fetchJsonSafe(`${base}/species/search?${params.toString()}`, {}, { label: 'GBIF', signal });
+        let rows = Array.isArray(data?.results) ? data.results : [];
+        if (rows.length === 0) {
+          const fallbackParams = new URLSearchParams({
+            q: String(query || '').trim(),
+            limit: String(Math.min(Math.max(limit, 1), 8)),
+          });
+          ({ data } = await fetchJsonSafe(`${base}/species/search?${fallbackParams.toString()}`, {}, { label: 'GBIF', signal }));
+          rows = Array.isArray(data?.results) ? data.results : [];
+        }
         const items = rows.map((r) => {
           const key = String(r.key || r.nubKey || '').trim();
           const url = /^\d+$/.test(key) ? `https://www.gbif.org/species/${key}` : null;
@@ -533,7 +706,7 @@ export const gbifConnector = {
             canOpenFull: false,
             contentDepth: 'structured_record',
             identifiers: { gbifKey: key },
-            citation: buildCitationMarkdown(title.slice(0, 60), url, [GBIF_URL_RE]),
+            citation: buildCitationMarkdown(trimLabelAtBoundary(title, 76), url, [GBIF_URL_RE]),
           });
         });
         return { items, totalHits: Number(data?.count || items.length) };
@@ -556,7 +729,7 @@ export const usgsConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty'],
   systemGuidance: 'لـ USGS: منشورات المسح الجيولوجي الأمريكي لعلوم الأرض والزلازل والمياه والمناخ. استخدم academic_open عند توفر DOI.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('USGS_API_URL', 'https://pubs.usgs.gov/pubs-services/publication/');
     const maxRows = Math.min(Math.max(Number(limit) || 5, 1), 8);
     const params = new URLSearchParams({
@@ -594,7 +767,7 @@ export const usgsConnector = {
             canOpenFull: Boolean(doi),
             contentDepth: 'abstract_only',
             identifiers: { indexId, doi },
-            citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: Number(data?.recordCount || items.length) };
@@ -622,7 +795,11 @@ export const usgsConnector = {
             throw Object.assign(new Error('معرّف منشور USGS غير صالح.'), { status: 400 });
           }
           const singleUrl = `${base.replace(/\/$/, '')}/${encodeURIComponent(cleanId)}`;
-          const { data } = await fetchJsonSafe(singleUrl, {}, { label: 'USGS', signal }).catch(() => ({ data: null }));
+          const { data } = await fetchJsonSafe(singleUrl, {}, { label: 'USGS', signal }).catch((err) => {
+            if (signal?.aborted) throw err;
+            if (err?.status === 404) return { data: null };
+            throw err;
+          });
           r = data?.records?.[0] || data || null;
           if (!r || (!r.title && !r.indexId && !r.id)) {
             throw Object.assign(new Error('لم يُعثر على منشور USGS.'), { status: 404 });
@@ -653,7 +830,7 @@ export const usgsConnector = {
           ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
           footnotes: doiFullTextNote(resolved),
           metadata: { indexId, doi },
-          citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
         };
       },
     });

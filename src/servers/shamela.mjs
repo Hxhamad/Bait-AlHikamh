@@ -1,6 +1,11 @@
 import { createLruCache } from '../core/cache.mjs';
 import { getServerConfig } from '../core/config.mjs';
-import { normalizeUpstreamError, waitForUpstreamRetry, withUpstreamTimeout } from '../core/http-utils.mjs';
+import {
+  normalizeUpstreamError,
+  readResponseTextWithLimit,
+  waitForUpstreamRetry,
+  withUpstreamTimeout,
+} from '../core/http-utils.mjs';
 import { normalizeArabicLoose, stripDiacriticsAndSyntax, LEADING_STOP_WORDS } from '../core/arabic.mjs';
 import { parseCitationMarkdown, SHAMELA_URL_RE } from '../core/citations.mjs';
 
@@ -13,25 +18,25 @@ export const ALLOWED_MCP_TOOLS = new Set([
 
 // Official Shamela MCP categories (verified directly from mcp.shamela.ws schema v8.1.0)
 export const SHAMELA_CATEGORIES = [
-  { id: 1, name: 'العقيدة', hints: ['عقيدة', 'توحيد', 'إيمان', 'أسماء وصفات', 'القدر', 'الولاء والبراء'] },
-  { id: 2, name: 'الفرق والردود', hints: ['معتزلة', 'خوارج', 'جهمية', 'أشاعرة', 'ماتريدية', 'مرجئة', 'فرق', 'رد على'] },
+  { id: 1, name: 'العقيدة', hints: ['عقيدة', 'توحيد', 'إيمان', 'أسماء وصفات', 'القدر', 'الولاء والبراء', 'أصول الدين', 'علم الكلام', 'المتكلمون'] },
+  { id: 2, name: 'الفرق والردود', hints: ['معتزلة', 'خوارج', 'جهمية', 'أشاعرة', 'ماتريدية', 'مرجئة', 'فرق', 'رد على', 'فلسفة', 'كلام'] },
   { id: 3, name: 'التفسير', hints: ['تفسير', 'آية', 'سورة', 'قوله تعالى', 'معنى الآية', 'المفسرون', 'تأويل'] },
   { id: 4, name: 'علوم القرآن وأصول التفسير', hints: ['علوم القرآن', 'مكي', 'مدني', 'ناسخ ومنسوخ', 'أسباب النزول', 'أصول التفسير', 'محكم', 'متشابه'] },
   { id: 5, name: 'التجويد والقراءات', hints: ['تجويد', 'قراءات', 'إدغام', 'إظهار', 'مخارج', 'قراءة نافع', 'حفص', 'ورش'] },
   { id: 6, name: 'كتب السنة', hints: ['صحيح البخاري', 'صحيح مسلم', 'السنن', 'مسند', 'حديث', 'عن النبي', 'رسول الله', 'روى'] },
   { id: 7, name: 'شروح الحديث', hints: ['شرح حديث', 'فتح الباري', 'شرح مسلم', 'تحفة الأحوذي', 'عون المعبود'] },
   { id: 8, name: 'التخريج والأطراف', hints: ['تخريج', 'أخرجه', 'طرق الحديث', 'الأطراف', 'مشهور على الألسنة'] },
-  { id: 9, name: 'العلل والسؤلات الحديثية', hints: ['علل الحديث', 'العلل', 'الدارقطني', 'سؤالات', 'علة'] },
+  { id: 9, name: 'العلل والسؤلات الحديثية', hints: ['علل الحديث', 'العلل', 'الدارقطني', 'سؤالات', 'السؤالات', 'علة'] },
   { id: 10, name: 'علوم الحديث', hints: ['مصطلح الحديث', 'إسناد', 'صحيح', 'ضعيف', 'موضوع', 'مرسل', 'منقطع', 'جرح وتعديل', 'تدليس', 'متواتر', 'آحاد'] },
   { id: 11, name: 'أصول الفقه', hints: ['أصول الفقه', 'مطلق', 'مقيد', 'عام وخاص', 'إجماع', 'قياس', 'استحسان', 'سد الذرائع', 'مصالح مرسلة', 'مفهوم المخالفة', 'دلالة'] },
   { id: 12, name: 'علوم الفقه والقواعد الفقهية', hints: ['قاعدة فقهية', 'قواعد فقهية', 'أشباه ونظائر', 'الضرورات', 'المشقة تجلب', 'الضرر يزال', 'مقاصد الشريعة', 'اليقين لا يزول'] },
-  { id: 13, name: 'المنطق', hints: ['منطق', 'قياس منطقي', 'حد ورسم', 'تصور وتصديق'] },
+  { id: 13, name: 'المنطق', hints: ['منطق', 'قياس منطقي', 'حد ورسم', 'تصور وتصديق', 'فلسفة'] },
   { id: 14, name: 'الفقه الحنفي', hints: ['حنفي', 'الحنفية', 'أبو حنيفة', 'المبسوط', 'حاشية ابن عابدين', 'القدوري', 'بدائع الصنائع'] },
   { id: 15, name: 'الفقه المالكي', hints: ['مالكي', 'المالكية', 'مالك', 'المدونة', 'مختصر خليل', 'الذخيرة', 'القرافي'] },
   { id: 16, name: 'الفقه الشافعي', hints: ['شافعي', 'الشافعية', 'الشافعي', 'الأم', 'المجموع', 'منهاج الطالبين', 'الروضة'] },
   { id: 17, name: 'الفقه الحنبلي', hints: ['حنبلي', 'الحنابلة', 'أحمد بن حنبل', 'المغني', 'الإنصاف', 'كشاف القناع', 'الروض المربع'] },
   { id: 18, name: 'الفقه العام', hints: ['فقه', 'الوضوء', 'الصلاة', 'الزكاة', 'الصيام', 'الحج', 'البيع', 'النكاح', 'الطلاق', 'الوقف', 'الربا', 'السلم', 'مذهب', 'المذاهب'] },
-  { id: 19, name: 'مسائل فقهية', hints: ['نوازل', 'مسألة فقهية', 'حكم الشرعي'] },
+  { id: 19, name: 'مسائل فقهية', hints: ['نوازل', 'مسألة فقهية', 'حكم الشرعي', 'الحكم الشرعي'] },
   { id: 20, name: 'السياسة الشرعية والقضاء', hints: ['سياسة شرعية', 'قضاء', 'شهادة', 'ولاية', 'حسبة', 'إمامة', 'صلح'] },
   { id: 21, name: 'الفرائض والوصايا', hints: ['فرائض', 'ميراث', 'مواريث', 'وصية', 'عول', 'تعصيب', 'حجب'] },
   { id: 22, name: 'الفتاوى', hints: ['فتوى', 'فتاوى', 'مجموع الفتاوى', 'سئل عن'] },
@@ -63,12 +68,42 @@ function getShamelaUrl() {
   return getServerConfig().SHAMELA_MCP_URL;
 }
 
+const MAX_SHAMELA_RESPONSE_BYTES = 2_000_000;
+
+function parseSseJsonRpc(raw, expectedId) {
+  const dataLines = String(raw || '')
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim())
+    .filter((line) => line && line !== '[DONE]');
+  let fallback = null;
+  for (let i = dataLines.length - 1; i >= 0; i--) {
+    try {
+      const parsed = JSON.parse(dataLines[i]);
+      if (!parsed || typeof parsed !== 'object') continue;
+      if (expectedId !== undefined && parsed.id === expectedId) return parsed;
+      if (!fallback && ('result' in parsed || 'error' in parsed)) fallback = parsed;
+    } catch {
+      // Skip heartbeat or non-JSON SSE events
+    }
+  }
+  if (fallback) return fallback;
+  throw Object.assign(new Error('استجابة بثّ فارغة أو غير صالحة من خادم الشاملة.'), { status: 502 });
+}
+
 export async function callShamelaMcpRaw(payload, { retryOnce = true, timeoutMs = 25_000, signal } = {}) {
+  if (payload?.method === 'tools/call') {
+    const toolName = payload?.params?.name;
+    if (!ALLOWED_MCP_TOOLS.has(toolName)) {
+      throw Object.assign(new Error(`الأداة غير مسموحة في وضع القراءة فقط: ${toolName}`), { status: 403 });
+    }
+  }
   const url = getShamelaUrl();
   try {
     return await withUpstreamTimeout(signal, timeoutMs, async (requestSignal) => {
       const res = await fetch(url, {
         method: 'POST',
+        redirect: 'manual',
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json, text/event-stream',
@@ -77,8 +112,12 @@ export async function callShamelaMcpRaw(payload, { retryOnce = true, timeoutMs =
         body: JSON.stringify(payload),
         signal: requestSignal,
       });
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel().catch(() => {});
+        throw Object.assign(new Error('رُفضت إعادة التوجيه من خادم الشاملة.'), { status: 403, code: 'DISALLOWED_REDIRECT' });
+      }
       if (!res.ok) {
-        await res.body?.cancel();
+        await res.body?.cancel().catch(() => {});
         const err = new Error(`تعذّر الاتصال بخادم الشاملة (${res.status})`);
         err.status = res.status;
         if (res.status === 429 || res.status >= 500) {
@@ -88,14 +127,9 @@ export async function callShamelaMcpRaw(payload, { retryOnce = true, timeoutMs =
         throw err;
       }
 
-      const text = await res.text();
+      const { text } = await readResponseTextWithLimit(res, MAX_SHAMELA_RESPONSE_BYTES, { truncate: false });
       if (res.headers.get('content-type')?.includes('text/event-stream')) {
-        const last = text.split(/\r?\n/)
-          .filter((line) => line.startsWith('data:'))
-          .map((line) => line.slice(5).trim())
-          .filter(Boolean).at(-1);
-        if (!last) throw Object.assign(new Error('استجابة بثّ فارغة من خادم الشاملة.'), { status: 502 });
-        return JSON.parse(last);
+        return parseSseJsonRpc(text, payload?.id);
       }
       return JSON.parse(text);
     });
@@ -315,7 +349,8 @@ export function classifyAndPlanQuery(rawQuestion, options = {}) {
   const norm = normalizeArabicLoose(rawQuestion);
 
   let intent = 'بحث موضوعي';
-  if (/(تخريج|صحة حديث|درجة حديث|ما صحة|هل صح|حديث)/.test(norm)) {
+  const isModernHistoryOrStudy = /(التاريخ|العصر|الفكر|الأدب|الادب|الدراسه|الدراسة|الدراسات|الأبحاث|الابحاث|العلم|القانون|النظام)\s+الحديث|حديثه|حديثة/.test(norm);
+  if (!isModernHistoryOrStudy && /(تخريج|صحه\s+ال?حديث|درجه\s+ال?حديث|ما\s+صحه|هل\s+صح|الحديث\s+النبوي|حديث\s+(?:رسول|النبي|صحيح|ضعيف|مسند|مرسل|موضوع)|عن\s+النبي)/.test(norm)) {
     intent = 'تخريج حديث';
   } else if (/(تفسير|قوله تعالى|معنى الايه|الاية|سورة)/.test(norm)) {
     intent = 'تفسير آية';
@@ -347,10 +382,28 @@ export function classifyAndPlanQuery(rawQuestion, options = {}) {
   }
 
   let core = cleanFull;
-  for (const prefix of LEADING_STOP_WORDS) {
-    const pNorm = stripDiacriticsAndSyntax(prefix);
-    const re = new RegExp(`(^|\\s)${pNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'g');
-    core = core.replace(re, ' ');
+  const trailingBoilerplate = ['مع ذكر المصادر', 'مع العزو', 'بالتفصيل', 'باختصار', 'في المكتبة الشاملة', 'من الشاملة', 'في كتب التراث'];
+  let peeled = true;
+  while (peeled && core) {
+    peeled = false;
+    for (const prefix of LEADING_STOP_WORDS) {
+      const pNorm = stripDiacriticsAndSyntax(prefix);
+      if (!pNorm) continue;
+      const reStart = new RegExp(`^${pNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s+|$)`);
+      if (reStart.test(core)) {
+        core = core.replace(reStart, '').trim();
+        peeled = true;
+      }
+    }
+    for (const suffix of trailingBoilerplate) {
+      const sNorm = stripDiacriticsAndSyntax(suffix);
+      if (!sNorm) continue;
+      const reEnd = new RegExp(`(?:^|\\s+)${sNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+      if (reEnd.test(core)) {
+        core = core.replace(reEnd, '').trim();
+        peeled = true;
+      }
+    }
   }
   core = core.replace(/\s+/g, ' ').trim();
   if (!core || core.split(/\s+/).length === 0) {
@@ -527,6 +580,8 @@ export function compactToolResultForLlm(toolName, struct) {
   const trimSource = (s, maxChars = 1800) => ({
     book_id: s.book_id,
     page_id: s.page_id,
+    ...(s.title ? { title: s.title } : {}),
+    ...(s.author ? { author: s.author } : {}),
     citation: s.citation?.markdown || '',
     text: (s.text || '').slice(0, maxChars),
   });
@@ -584,4 +639,43 @@ export const shamelaConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'shamelaCategories', 'author', 'work', 'footnotes'],
   systemGuidance: 'للمكتبة الشاملة: استخدم الكلمات العربية المجردة من الأسئلة الطويلة داخل shamela_find، وافصل بين متن المصنّف وحاشية المحقق.',
+  async open({ id, signal }) {
+    const m = String(id || '').trim().match(/^(\d{1,8}):(\d{1,8})$/);
+    if (!m) {
+      throw Object.assign(new Error('معرّف صفحة المكتبة الشاملة غير صالح (المتوقع book_id:page_id).'), { status: 400 });
+    }
+    const bookId = Number(m[1]);
+    const pageId = Number(m[2]);
+    const { data, cached, latencyMs } = await callShamelaTool('shamela_open', {
+      book_id: bookId,
+      page_id: pageId,
+    }, { signal });
+    const s = data?.structured || {};
+    const cit = parseCitationMarkdown(s.citation?.markdown);
+    const title = String(s.title || '').trim() || (cit?.label ? cit.label.replace(/\s*\([^)]+\)\s*$/, '').trim() : `كتاب #${bookId}`);
+    const author = String(s.author || '').trim();
+    const bodyText = String(s.text || data?.rawText || '').trim();
+    return {
+      record: {
+        id: `shamela:${bookId}:${pageId}`,
+        recordId: `${bookId}:${pageId}`,
+        serverId: 'shamela',
+        serverNameAr: 'المكتبة الشاملة',
+        title,
+        originalTitle: title,
+        author,
+        year: '',
+        venue: 'المكتبة الشاملة',
+        lang: 'ar',
+        text: bodyText,
+        originalText: bodyText,
+        contentDepth: bodyText ? 'full_text' : 'metadata_only',
+        footnotes: '',
+        metadata: { book_id: bookId, page_id: pageId, navigation: s.navigation || {} },
+        citation: cit,
+      },
+      cached,
+      latencyMs,
+    };
+  },
 };

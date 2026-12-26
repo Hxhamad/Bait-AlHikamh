@@ -251,3 +251,170 @@
       - `arXiv` + `OpenAlex` (`1706.03762`): `12.6s` · `arxiv:1706.03762v7` (`arxiv_html`, `11,789` حرفًا) و`openalex:W2626778328` (`openalex_tei`, `11,927` حرفًا) · **`12/12` إحالة متحققة**.
       - `openFDA` (`Metformin`): `13.1s` · نشرتان كاملتان (`openfda_label`, `12,000` حرف لكل منهما) · **`9/9` إحالات متحققة** (بعد إصلاح تسمية `set_id`).
     - **فجوة التحقق المتبقية:** `CORE_API_KEY` و`NCBI_API_KEY` غير مفعّلَين في البيئة؛ يظل `core` معطّلًا (`20/21` نشطًا) ومُختبرًا بالمحاكاة المحلية فقط.
+
+## ١٤. إضافة ٧ موصّلات لنصوص الكتب والمقررات المفتوحة وترقية Wikimedia وOpenAlex (`2026-12-25`)
+
+- **البنية والتمرير الواعي بالاستعلام:**
+  - توسيع `executeConnectorOpen` في `src/servers/registry.mjs`، ومسار `POST /api/open-source` في `server.mjs`، و`runHybridAgent` في `src/agent/research-agent.mjs` لتمرير `query` الاختياري إلى دالة `open()` لانتقاء أنسب فصل أو مقتطف من الكتب الكبيرة.
+  - إضافة خمس دوال استخراج وتنظيف صفرية الاعتماديات في `src/servers/fulltext-kit.mjs`: `cleanGutenbergPlainText`، `extractWikimediaParsedHtmlText`، `extractLibreTextsHtmlFullText` (تتعامل مع تداخل `<section>` وتحذف `\newcommand`)، `extractOpenStaxPageData` (تقرأ `window.__PRELOADED_STATE__` وتزيل `<annotation>` لمنع تكرار MathML)، و`cleanInternetArchiveOcrText`.
+- **الموصّلات المضافة والترقيات (ليصبح السجل 28 خادمًا: 26 بلا مفاتيح + 2 اختياريان، منها 24 تدعم `supportsOpen: true`):**
+  - `src/servers/academic-backbone.mjs`: ترقية `createWikimediaConnector` باحتياط `action=parse&prop=text` للصفحات المضمّنة (يُصلح `wikisource_ar` أيضًا) وإضافة `wikisource_en` و`wikibooks` (`ar`/`en`).
+  - `src/servers/book-connectors.mjs`: إضافة `gutenberg` (`OPDS` مع تصفية مداخل الفئات + `pg{id}.txt`)، `turath` (`api.turath.io` v3 JSON)، و`internet_archive` (`inside.php` ثم `_djvu.txt` بسقف `1.2MB` وقائمة بيضاء للنطاقات `*.us.archive.org` و`*.ca.archive.org`).
+  - `src/servers/textbook-connectors.mjs`: إضافة `libretexts` (`commons` catalog + TOC + فصول HTML) و`openstax` (CMS catalog 130 كتابًا + فصول SSR HTML).
+  - `src/servers/fulltext-connectors.mjs`: دعم `filters.openalexTypes` (مثل `book|book-chapter`) مع إرجاع `workType` وعودة سلسة بلا مرشّح.
+- **المحاور والواجهة:**
+  - تحديث 5 محاور في `src/domains/isced.mjs` (`hub-sharia`, `hub-languages-history`, `hub-math-physics`, `hub-chemistry-bio-earth`, `hub-education-general`) لإدماج أبرز مصادر الكتب والمقررات، وإضافة جميع الموصّلات الجديدة في مجموعة «الكتب والمقررات المفتوحة» لباني الهياكل المخصّصة.
+  - تحديث `FALLBACK_SERVER_FILTERS` و`HERITAGE_SERVER_IDS` وتمرير `turn.question` إلى `/api/open-source` في `public/app.js`، ورفع إصدارَي الواجهة إلى `?v=20270108` في `public/index.html`.
+  - توثيق مستبعدات الفحص الحي وبدائل OpenITI/Hindawi دون اتصال في `docs/ARCHITECTURE_MULTI_SOURCE.md` و`README.md`.
+- **التحقق والنتائج:**
+  - `node --check` ناجح على جميع الملفات المعدّلة والمضافة و`server.mjs` و`public/app.js` و`tests/multi-source.test.mjs`.
+  - `npm test`: **54/54 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)، مع عزل `startServer()` عن قيم `.env` المحلية (`LLM_MODEL`, `OPENALEX_API_KEY`, `CORE_API_KEY`).
+  - `git diff --check`: ناجح (`0` أخطاء)؛ فحص الأسرار في `git diff`: `0` مطابقات.
+  - **إصلاحات رُصدت أثناء الفحص الحي:**
+    - `openstax`: إزالة حقل `subjects` المرفوض من Wagtail CMS (`400 unknown fields: subjects`).
+    - `internet_archive`: إضافة `AND NOT access-restricted-item:true` للاستعلام وتدهور سلس إلى `metadata_only` عند `401`/`403`.
+    - `libretexts` و`openstax`: إرجاع غلاف `{ record, cached, latencyMs }` المطابق لعقد `executeConnectorOpen`.
+  - **الفحص الحي بلا مفاتيح (`node` — 7/7 ناجحة، `full_text`، روابط متحققة):**
+    - `gutenberg` (`8438`): `gutenberg_txt` · `11,885` حرفًا · `2,975ms`.
+    - `wikibooks` (`en:82`): `wikimedia_extract` · `1,215` حرفًا · `1,391ms`.
+    - `wikisource_en` (`en:2447`): `wikimedia_parse` · `2,032` حرفًا · `1,732ms`.
+    - `turath` (`7310:59`): `turath_page` · `829` حرفًا · `1,183ms`.
+    - `libretexts` (`workforce-15475`): `libretexts_html` · `867` حرفًا · `2,549ms`.
+    - `openstax` (`calculus-volume-1/6-9-calculus-of-the-hyperbolic-functions`): `openstax_html` · `11,943` حرفًا · `2,006ms`.
+    - `internet_archive` (`in.ernet.dli.2015.349530`): `ia_djvutxt` · `11,686` حرفًا · `7,398ms`.
+  - **فجوات التحقق الصريحة:** لم يُجرَ فحص `wikisource_ar` الحي بحالة `action=parse` (مغطّى باختبار المحاكاة المحلي)، ويبقى `OPENALEX_API_KEY` (`type:book|book-chapter`) و`CORE_API_KEY` مغطَّيَين بالمحاكاة فقط في هذه الجولة.
+  - **تحديث تشغيل `Meta muse-ember-1.1` وإصلاح أولوية `.env`:**
+    - إصلاح خلل تكرار المفاتيح داخل `loadEnvOnce()` في `src/core/config.mjs` عبر استخراج `applyEnvLines()` (السطر اللاحق داخل `.env` يتغلّب على السطر السابق مع حفظ أولوية متغيرات البيئة الخارجية `process.env` دون المساس بـ `.env`).
+    - إعادة تشغيل الخادم المحلي على `http://127.0.0.1:3080` بالنسخة المحدّثة (`27/28` خادمًا متاحًا، `llm: meta / muse-ember-1.1`، `translation: meta / muse-ember-1.1`).
+    - **نتائج الفحص الحي عبر `muse-ember-1.1` على `127.0.0.1:3080`:**
+      - `openstax` + `gutenberg`: `19.6s` · `openstax_html` و`gutenberg_txt` (`full_text`) · **`11/11` إحالة متحققة**.
+      - `turath` + `wikisource_en`: `18.1s` · `turath_page` ×2 (`full_text`) · **`10/10` إحالة متحققة**.
+    - عزل جميع مفاتيح المزوّدات في `startServer()` داخل `tests/multi-source.test.mjs` وإضافة اختبار `applyEnvLines`.
+
+## ١٥. تحسين عرض وجودة نصوص OCR في أرشيف الإنترنت (١ + ٢ + ٣) (`2026-12-25`)
+
+- **١. البحث والترتيب ومؤشر الجودة (`src/servers/book-connectors.mjs` و`src/servers/fulltext-kit.mjs`):**
+  - إضافة `scoreOcrReadability(text)` لحساب قابلية القراءة (`high` / `medium` / `low`) وكشف النص العربي المعكوس (`isReversedArabic`).
+  - تقييد بحث أرشيف الإنترنت باللغة تلقائيًا (`AND language:(Arabic OR ara)` للاستعلامات العربية، مع عودة تلقائية بلا تقييد عند خلو النتائج)، وجلب حقل `ocr` وترتيب النتائج لتفضيل `tesseract 5` ثم `tesseract 4` ثم الملفات النصية الأصلية (`source === 'original'`) وتأخير محركات `ABBYY FineReader 7/8/9`.
+  - توسيع `IA_URL_RE` لقبول روابط صور الصفحات المباشرة (`/page/n<page>/mode/1up`) وحفظ `pageScanUrl` و`ocrQuality` و`ocrScore` و`ocrEngine` داخل `metadata`.
+- **٢. تنظيف OCR العربي العميق (`src/servers/fulltext-kit.mjs`):**
+  - إزالة محارف الاتجاه الخفية (`\u200E`/`\u200F`/`\u00AD`...)، وإزالة سلاسل الأحرف المفردة المتناثرة، وإصلاح الأسطر العربية المعكوسة عند ثبوت العكس.
+- **٣. تنقيح OCR عند الطلب + واجهة مقابلة (`src/core/translation.mjs` و`server.mjs` و`public/`):**
+  - إضافة `cleanOcrAcademicText` داخل `src/core/translation.mjs` ومسار `POST /api/clean-ocr` (محمي بـ CSRF ومحدّد معدل طلبات والسقف اليومي وذاكرة LRU 6 ساعات وقواعد صارمة تضع `[غير مقروء]` بدل التخمين وتغليف البيانات بـ `<ocr_source_data>`).
+  - إضافة تبويب **`تنقيح نص OCR`** في مقعد القراءة (المقارنة بين **`النص المنقّح (للقراءة)`** و**`النص الخام (OCR)`** مع تنبيه منهجي صريح) ورابط **`فتح صورة الصفحة الأصلية`** في تذييل المقعد، ضمن التصميم الثنائي النصّي (`#F4EFE3` / `#151412`) وتحديث `١٩` ← `٢٦` في نافذة التعريف ورفع الإصدارَين إلى `?v=20270109`.
+- **التحقق والنتائج:**
+  - `node --check` ناجح على جميع الملفات المعدّلة؛ `npm test`: **56/56 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)؛ `git diff --check`: ناجح؛ فحص الأسرار: `0`.
+  - إعادة تشغيل الخادم الحي على `http://127.0.0.1:3080` بالنسخة `?v=20270109` (`meta / muse-ember-1.1`، `27/28` خادمًا).
+  - **الفحص الحي العربي (`المقدمة ابن خلدون` → `AAlexandrina-044813`, `tesseract 5.3.0-6-g76ae`):**
+    - `ia_djvutxt` · `11,710` حرفًا · `pageScanUrl: https://archive.org/details/AAlexandrina-044813/page/n0/mode/1up` · `ocrQuality: high (0.89)`.
+    - `POST /api/clean-ocr` (`muse-ember-1.1`): `200 OK` في `4.6s` (و`cached: true` في الطلب الثاني)، مع إصلاح «المروب→الحروب» و«فمل→فصل» ووضع `[غير مقروء]` للمواضع التالفة دون تأليف.
+  - **إصلاح التوجيه متعدد اللغات للبحث (`src/agent/research-agent.mjs` و`src/servers/book-connectors.mjs`):**
+    - فصل الخوادم إلى 3 فئات في تعليمات النظام ووصف `academic_search`: عربية فقط (`shamela`, `turath`, `wikisource_ar`)، وأجنبية الفهرسة، وعالمية متعددة اللغات (`internet_archive`, `openalex`, `core`, `openaire`, `doaj`, `wikibooks`, `wikipedia`) مع توسيع `lang` إلى `['ar', 'en', 'all']`.
+    - تفعيل البحث الثنائي المتوازي (عربي + إنجليزي/عالمي) لمحوّلي `gemini` و`anthropic` على الخوادم العالمية متعددة اللغات عند السؤال بالعربية.
+    - قصر مرشّح اللغة التلقائي في `internet_archive` على الاستعلام العربي أو `lang='ar'`/`lang='en'`، وفتح البحث لجميع اللغات (بما فيها الفرنسية والألمانية واللاتينية والفارسية) في الاستعلامات غير العربية أو `lang='all'`.
+    - التحقق: `npm test` **57/57 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)، `git diff --check` ناجح، فحص الأسرار `0`؛ فحص حي على `127.0.0.1:3080` (`muse-ember-1.1`) لسؤال `ما أثر كتاب القانون في الطب لابن سينا في أوروبا؟`: نفّذ بحثًا بـ `en` (`25,239` نتيجة) و`ar` (`127` نتيجة) و`all` (`78` نتيجة)، فتح 3 كتب (`BIUSante_00095`، `bub_gb_e3vxAdm4p-sC`، `alqanun-iiibn-sina2`) بلغات `ar`/`en` مع **`9/9` إحالات متحققة (`allVerified: true`)**.
+
+## ١٦. خادم OCR المحلي الموجّه بالخط (بلا LLM / بلا VLM) (`2026-12-25`)
+
+- **البنية (`ocr-sidecar/` — معزولة في WSL2 Ubuntu):**
+  - `preprocess.py`: معالجة OpenCV محايدة للغة (قص الهوامش الداكنة حتى 10%، تكبير Lanczos-4 إلى 1600px، تعديل الميلان projection deskew، تحويل ثنائي تكيّفي Sauvola، وتنقية نقاط الضجيج `area <= 2`).
+  - `engines.py`: توجيه تلقائي حسب الخط: العربية/الفارسية/الأردية/العثمانية ← **Kraken 7.3** مع نموذج OpenITI `arabic_best.mlmodel` (`16.3MB` من Zenodo)، واللاتينية ← Tesseract 5 LSTM أو **RapidOCR ONNX**، وبقية الخطوط ← RapidOCR ONNX.
+  - `postprocess.py`: تصحيح حتمي بمصفوفة التباس النقاط العربية (`ب/ت/ث/ن/ي`، `ج/ح/خ`، `ف/ق`...) وإعادة وصل `ال` المفصولة + مصفوفة التباس لاتينية مع دعم `KenLM` الاختياري.
+  - `server.py`: خادم HTTP محلي خفيف (`GET /health` و`POST /ocr`).
+  - بيئة WSL2 Ubuntu (`/home/hamad/.bait-ocr-venv`, Python 3.12, `torch==2.16.0+cpu`, `kraken==7.3`, `rapidocr-onnxruntime==1.4.4`, `opencv-python-headless`, `symspellpy`, `pytesseract`).
+- **التكامل مع Node.js (صفر اعتماديات npm) والواجهة (`?v=20270110`):**
+  - `src/core/config.mjs`: إضافة `isAllowedLocalSidecarUrl` (مقصور على `127.0.0.1` / `localhost`) و`OCR_SIDECAR_URL`.
+  - `src/servers/ocr-sidecar.mjs`: `getOcrSidecarHealth`، `fetchIaPageImageBase64` (قائمة بيضاء لنطاقات IA، سقف 6MB، مهلة 45s)، و`runSidecarOcrForIaPage` (ذاكرة LRU 6 ساعات، مهلة 90s).
+  - `server.mjs`: تضمين `ocrSidecar` داخل `/api/health` وإضافة `POST /api/ocr-page` (محمي بـ CSRF ورمز الوصول ومحدّد معدل 15/دقيقة).
+  - `public/`: تبويب **`قراءة الصفحة (OCR محلي)`** وحقل رقم الصفحة وزر **`قراءة الصورة`** داخل مقعد القراءة (يظهر تلقائيًا لمصادر `internet_archive` عند عمل الخادم المحلي)، دون أي ألوان خارج `#F4EFE3` / `#151412` وبلا صور/SVG.
+- **التحقق والنتائج:**
+  - `node --check` ناجح على جميع الملفات المعدّلة والمضافة؛ `npm test`: **58/58 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)؛ `git diff --check`: ناجح؛ فحص الأسرار: `0`.
+  - **الفحص الحي عبر `POST http://127.0.0.1:3080/api/ocr-page` (بلا LLM / بلا VLM):**
+    - **صفحة عربية (`AAlexandrina-044813`, ص 5):** `200 OK` · `kraken` (`arabic_best.mlmodel`) · **`avgConfidence: 0.9541` (95.4%)** · `correctionsCount: 8` · `preprocess: 230ms` · `ocr: 14.7s` · `postprocess: 7ms` · الطلب المكرّر: `cached: true` في **`8ms`**.
+    - **صفحة لاتينية تاريخية (`bub_gb_e3vxAdm4p-sC`, ص 10):** `200 OK` · `rapidocr_onnx` · `avgConfidence: 0.8522` · `preprocess: 610ms` · `ocr: 15.0s`.
+  - **فجوات التحقق الصريحة:** لم يُثبَّت `tesseract` النظامي ولا ملفات `KenLM` الاختيارية في WSL2 بعد؛ وخادم `BIUSante_00095` في أرشيف الإنترنت أنهى اتصال تنزيل الصورة مبكرًا (`terminated`) في هذه الجولة.
+
+## ١٧. جولة التقسية الشاملة (P1 + P2 + P3) للخادم والموصلات وOCR والواجهة والاختبارات (`2026-12-25`)
+
+- **الأمان والجوهر والوكيل (`server.mjs` و`src/core/*` و`src/agent/research-agent.mjs` و`src/domains/isced.mjs`):**
+  - إضافة `readResponseBufferWithLimit` و`readResponseTextWithLimit` وتشديد `fetchTextSafe`/`fetchTextWithAllowedHosts` (سقف حجم، منع خفض `https→http`، منع إعادة التوجيه نحو نطاقات محلية/خاصة من الخارج، إسقاط الترويسات الحساسة ومعاملات `api_key`/`key` عبر الأصول، معالجة `304` و`303→GET`، وحدّ `16KB` لأجسام الأخطاء).
+  - تقسية `server.mjs`: حجب تفاصيل `GET /api/health` الحساسة (`llm`/`translation`/`shamela.url`/`ocrSidecar.engines`/`cacheEntries`) عند تفعيل `APP_ACCESS_TOKEN` بلا رمز صالح، وتحديد معدل `120/دقيقة`؛ دعم `TRUST_PROXY_HOPS` لاستخراج عنوان العميل من أقصى يمين `X-Forwarded-For`؛ حارس `Host` لمنع هجمات DNS Rebinding محليًا وتقييم `ALLOWED_ORIGINS` وCORS `OPTIONS` مسبقًا؛ مقارنة رمز الوصول عبر SHA-256 + `timingSafeEqual`؛ إصلاح `413` في `readJsonBody` (`pause()` + `Connection: close`)؛ حماية المسارات من فك الترميز المزدوج والـ `:` و`/.`؛ استرداد السقف اليومي عند التعطّل/الإلغاء الفوري؛ وموازنة جميع المحاور الـ 10 لتضم `5` خوادم افتراضية (`internet_archive` و`core`).
+  - تقسية `src/core/config.mjs` (`getOcrSidecarConfig`، `TRUST_PROXY_HOPS`، حارس `PORT`، تشديد `isAllowedLocalSidecarUrl` لرفض بيانات الاعتماد والمسارات غير الجذرية والاستعلامات والوسوم، وتحسين `applyEnvLines` للـ BOM و`export ` وعلامات الاقتباس المتطابقة وتعليقات `#` وحظر مفاتيح Prototype وحفظ القيمة غير الفارغة عند تكرار فارغ).
+  - تقسية `src/core/cache.mjs` (تحديد `maxKeys` في `createRateLimiter` + `refund()` للميزانية اليومية)، و`src/core/http-utils.mjs` (`stripHtmlAndXml` وحفظ علامات `<`/`>` الرياضية وتوسيع `decodeHtmlEntities`، وتخطي الوسوم ذاتية الإغلاق في `extractXmlTagText`/`extractXmlBlocks`، وكشف `'fa'` في `detectTextLanguage`، وتوسيع `sanitizeErrorText` لحجب `key=` و`AIza...` و`x-api-key` والأسرار المرمّزة).
+  - توسيع `extractMarkdownLinks` في `src/core/citations.mjs` لالتقاط الروابط ذات العنوان والروابط المرجعية والروابط التلقائية `<https://...>` والروابط المجردة، وفرض `https://` لروابط الشاملة؛ وتشديد `src/core/llm.mjs` و`src/core/translation.mjs` و`src/core/memory.mjs` و`src/agent/research-agent.mjs` (فصل `<ocr_source_data>`، سقف `2MB` للاستجابات، وتصنيف اللغات والبحث المتقاطع).
+- **الموصلات (`src/servers/*.mjs`):**
+  - تطبيع NFKC وإزالة التشكيل في `scoreOcrReadability`، وتحسين عكس الأسطر العربية مع حفظ المقاطع اللاتينية والأرقام، وتعقيم استعلامات Lucene في أرشيف الإنترنت، وقصر `quran_mcp` و`shamela` على قوائم القراءة البيضاء مع `redirect: 'manual'` وتحليل SSE الآمن وعدم تخزين الإخفاقات.
+  - إضافة `mapIso639Lang` وفك اقتران إلغاء `inFlight` المشترك وحجز فواصل `minIntervalMs` في `connector-kit.mjs`، ودعم متغيرات بيئة اللغة لويكيبيديا/ويكي كتب، وتمرير `DISALLOWED_REDIRECT`/`DISALLOWED_HOST` و`AbortError` بدقة في الموصلات المفتوحة.
+- **خادم OCR المحلي (`ocr-sidecar/*` و`src/servers/ocr-sidecar.mjs`):**
+  - ترقية `/health` إلى `pipeline_version: "2"`، وإضافة رمز Bearer اختياري (`OCR_SIDECAR_TOKEN`)، وحارس `Host` المحلي، وقبول `application/json` فقط (`415`)، وسقف التزامن (`INFER_SEMAPHORE` مع `503`)، والتحقق من بصمات الصور وحدود البكسلات (`validate_image_bytes`/`decode_grayscale_image`)، وتقييد استبدالات المعالجة اللاحقة بوجود `KenLM` لمنع إفساد الكلمات الصحيحة، وتثبيت SHA-256 لنموذج `arabic_best.mlmodel`، وإضافة `start-sidecar.ps1` ومجموعة `test_sidecar.py` (18 اختبارًا).
+  - تشديد `src/servers/ocr-sidecar.mjs`: `parseStrictPage` صارم، قائمة MIME نقطية ترفض SVG، دمج الطلبات المتزامنة (`inFlightOcr`)، تمرير `Authorization: Bearer`، وتنظيف رسائل أخطاء المصدر (`401`/`403` ← `404`/`502`).
+- **الواجهة الأمامية والوصولية (`public/index.html` و`public/styles.css` و`public/app.js`):**
+  - ربط إنهاء عمليات القراءة وحالات التحميل بهوية الـ `AbortController`، وتصفير حالة OCR المحلي عند تغيير المصدر، وإبطال التنقيح عند توسعة النص، وإبقاء الخوادم المعروفة غير المتاحة مؤقتًا في `localStorage` مع تنبيه.
+  - إضافة `script` (`auto`/`arabic`/`latin`) لـ OCR المحلي، وإعادة المحاولة التلقائية للبحث مع تراجع أُسّي، وحبس التركيز وإرجاعه للنوافذ والأدراج والتبويبات مع دعم الأسهم في RTL، وتحديث `٢٦` ← `٢٨` ورفع إصدار الأصول إلى `?v=20270115` مع الحفاظ على الثنائية اللونية الصارمة (`#F4EFE3` / `#151412`) وخط `Scheherazade New`.
+- **الاختبارات والتوثيق (`tests/multi-source.test.mjs` و`README.md` و`docs/ARCHITECTURE_MULTI_SOURCE.md` و`PROJECT_LOG.md`):**
+  - تحديث اختبارات `/api/health` للتحقق من الحجب دون رمز وصول وإرسال `accessHeaders` للتحقق المصادق، وتحديث إصدار الأصول المتوقع إلى `?v=20270115`.
+  - إضافة اختبارات شاملة للمسارات والوظائف التي كانت غير مغطاة (`/api/categories`، `/api/open-page`، محوّل `anthropic`، `isAllowedLocalSidecarUrl`، حظر أدوات الكتابة في `quran_mcp`، `createRateLimiter`، `TRUST_PROXY_HOPS`، `ALLOWED_ORIGINS` وDNS rebinding، `fetchTextWithAllowedHosts`، `stripHtmlAndXml`/`decodeHtmlEntities`، `scoreOcrReadability` للتشكيل العربي، تعقيم Lucene في أرشيف الإنترنت، مدقّق الإحالات الموسّع، حالات الخطأ في `/api/ocr-page`، `applyEnvLines`، `PORT` NaN guard، `extractXmlTagText`/`extractXmlBlocks`، `detectTextLanguage` الفارسية، و`sanitizeErrorText`).
+  - تحديث `README.md` بجميع المسارات الحالية ومجلد `ocr-sidecar/` و`OCR_SIDECAR_TOKEN` و`TRUST_PROXY_HOPS`، وإضافة ملخص الحالة المحدّث أعلى `docs/ARCHITECTURE_MULTI_SOURCE.md`.
+
+
+## 18. تصفية ضوضاء غلاف أرشيف الإنترنت والترقية الانتقائية بالـ OCR المحلي (2026-12-25)
+- **الطبقة 1 (بدون أي زمن OCR):**
+  - تشديد `scoreOcrReadability` و`isReadableOcrLine` في `src/servers/fulltext-kit.mjs` لاكتشاف وحذف سطور الغلاف العشوائية (الرموز المتفرقة والمقاطع اللاتينية القصيرة مثل `=. eee iat ee Tem Fos iss >. oe S ; Le` و`fc x \X a aa A ‘S Wi, a`) مع بقاء العربية المشكّلة وغير المشكّلة والإنجليزية السليمة عند `high`.
+  - إضافة `skipCoverOpening` في `selectRelevantExcerpt` و`extractInternetArchiveOcrWithPage` لتتبّع فواصل الصفحات `\f` في `_djvu.txt` وتجاوز الغلاف تلقائيًا لصالح الفقرة المطابقة مع حفظ `firstMatchedPage` و`pageScanUrl`.
+  - إضافة `filterQueryForBookLang` في `src/servers/book-connectors.mjs` لتمرير الكلمات الإنجليزية فقط لـ `inside.php` و`_djvu.txt` عند فتح كتاب غير عربي باستعلام مختلط.
+- **الطبقة 2 (Auto-OCR انتقائي محكوم قبل الإجابة):**
+  - إضافة `AUTO_OCR_MAX_PAGES` (0..3، الافتراضي `2`) في `src/core/config.mjs` و`.env.example`.
+  - إضافة `maybeUpgradeIaRecordWithLocalOcr` في `src/agent/research-agent.mjs` (مربوطة في مسارَي OpenAI-compatible وGemini/Anthropic) بـ 5 بوابات صارمة: إعداد الخادم والحد الأقصى، صحة `/health` مرّة واحدة لكل مهمة، تدنّي جودة OCR فقط، صفحة مستهدفة غير غلافية (`page >= 1`)، ومهلة زمنية محكومة تحجز وقت الصياغة النهائية — مع تراجع آمن عند أي فشل أو انتهاء مهلة.
+  - تحديث الواجهة (`public/app.js`، `public/index.html?v=20270117`) لإظهار شارة `OCR محلي` على البطاقة المرقّاة وتحميل نتيجتها مسبقًا داخل قارئ المصدر دون إعادة القراءة.
+- **إصلاحات متزامنة:** إصلاح ترميز `base64` في `readResponseBufferWithLimit` (`Buffer` بدل `Uint8Array`) وفي `ocr-sidecar.mjs`، وتحسين اتجاه RTL لرسائل الخطأ العربية في تبويب OCR المحلي.
+
+
+## 19. تنفيذ المرحلة A من إصلاحات النزاهة العلمية وجودة المصادر (2026-12-25)
+- **`T-02` (منع تسرّب الحروف الأجنبية/الصينية):** إضافة `detectAndSanitizeScriptBleed` في `src/core/arabic.mjs` وتطبيقه بعد تنظيف `<|DSML|...>` في مسارَي `research-agent.mjs` مع استثناء روابط Markdown والعناوين المقتبسة، وتحديث قواعد النظام لمنع خلط CJK/Kana/Hangul/Cyrillic في النص العربي.
+- **`T-05` (قصّ عناوين الإحالات عند حدود الكلمات):** إضافة `trimLabelAtBoundary` في `src/core/citations.mjs` وتعميمها على `buildCitationMarkdown` وجميع الموصلات السبعة مع الحفاظ على التشكيل واللواحق المرجعية.
+- **`T-12` (نزاهة الشاملة والقرآن والتفسير):** تضييق نية `تخريج حديث` لاستبعاد «التاريخ الحديث/دراسة حديثة»، إضافة مرادفات مصحّحة في `hints`، قصر حذف `LEADING_STOP_WORDS` على البداية والذيل فقط، حفظ `title`/`author` في الشاملة، فصل نص الآية عن التفسير نهائيًا في `quran-mcp.mjs` (التفسير في `footnotes` فقط مع ترتيب التفاسير المعتمدة أولًا)، إضافة معامل `surah` الاختياري في `quran_search`، وتصحيح عمق مقتطفات البحث إلى `abstract_only`.
+- **`T-06` (تصفية الإعلانات وفهارس OCR المشوّهة):** إضافة `stripBoilerplateAndOrderForms` في `src/servers/fulltext-kit.mjs` وتطبيقها على معاينات IA و`inside.php` (مع حذف fallback النص الخام `|| rawSnippet` والاحتفاظ بـ `firstMatchedPage` لترقية OCR المحلي)، وحجب النصوص ذات `ocrQuality === 'low'` عن سياق LLM في `compactExternalRecordForLlm`.
+- **`T-10` (إصلاح OpenStax):** إلغاء إرجاع كتب عشوائية `catalog.slice(0, 2)` عند عدم التطابق في `openstaxConnector.search`، وعدم فتح فصل عشوائي عند `score === 0` في `open()`.
+
+
+## 20. تنفيذ المرحلتين B وC: ترتيب المصادر، فضّ اللبس، هرمية الأدلة، وفصل المستشهَد به عن نتائج البحث (2026-12-25)
+- **المرحلة B (`T-03`, `T-04`, `T-07`, `T-08`, `T-09`, `T-10`, `T-11`):**
+  - إضافة `sourceTier` و`DEFAULT_SOURCE_TIER` و`SOURCE_TIER_RANK` و`CONTENT_DEPTH_RANK` في `src/servers/connector-kit.mjs` وتغيير افتراضي `sourceType` إلى `'search_hit'`.
+  - إعادة بناء بحث وترتيب أرشيف الإنترنت (`src/servers/book-connectors.mjs`): طلب `collection`/`subject`/`publisher`/`downloads`/`addeddate`، استبعاد `cia-readingroom`/`foia` افتراضيًا ما لم تُطلب صراحةً، تقييد البحث بـ `title:`/`subject:`، استبدال `rankIaOcrEngine` بدالة `scoreIaDocument` (لا تعاقب `ABBYY` دون رفوعات 2026 بلا ناشر)، حفظ العبارات المقتبسة والمتغيرات اليونانية/الرياضية، وإرفاق `langFallbackUsed`.
+  - توسيع `research-agent.mjs`: ترجمة كلمات واعية بالمحور النشط وتحافظ على الرموز التقنية، فتح تلقائي مبني على `scoreAutoOpenCandidate` لا الأبجدية، دمج حسب عمق المصدر وجودة OCR لا الطول، رفع حدود `compactExternalItemsForLlm` (`1400`) و`compactExternalRecordForLlm` (`10000`)، وتقسيم المخرجات عبر `partitionEvidenceByCitations` مع تمرير `openedUrlsSet` إلى `verifyCitationsInText`.
+  - `health-connectors.mjs`: ترتيب هرمية الأدلة في `europepmc` (`systematic_review > guideline > rct > observational > journal_article > preprint`)، تفاصيل المراحل والنتائج في `clinicaltrials`، خريطة مرادفات `INN↔USAN` في `openfda` مع إظهار `boxed_warning`/`contraindications`/`dosage_and_administration` ورفع سعة الأقسام إلى `18000`.
+  - `fulltext-kit.mjs`: تحويل جداول `table-wrap` إلى جداول Markdown وحفظ `<caption` و`<disp-formula>`/`<tex-math>` في `extractJatsFullText`.
+  - `stem-connectors.mjs`, `academic-backbone.mjs`, `fulltext-connectors.mjs`, `humanities-social.mjs`: حفظ `C++`/`C#`/`A*` والعبارات المقتبسة في `arXiv` مع `sortBy=relevance` وfallback `OR` وقراءة `opensearch:totalResults`؛ دمج نتائج `NVD` مع إزالة `noRejected` الفارغ؛ تفعيل `pubchem.open()` لجلب بيانات السمية `GHS`؛ افتراضي `status=ACCEPTED` في `gbif`؛ وتفعيل فلاتر `author`/`work` في `eric`/`worldbank`/`openalex`/`core` ونوع المنشور في `openaire`/`hal`.
+  - `isced.mjs`: تحديث `hub-sharia` (استبدال `internet_archive` بـ `wikisource_ar` افتراضيًا)، `hub-languages-history` (إضافة `turath` والفئات `13,23,36,37`)، `hub-chemistry-bio-earth` (إضافة `usgs`)، وتوسيع فئات `arXiv` في `hub-computing` (`stat.ML`/`eess.*`) و`hub-math-physics` (`quant-ph`/`cond-mat.*`/`hep-*`) و`hub-engineering-energy`، وتحسين `getDisclaimerForContext`.
+- **المرحلة C (`T-01`, `T-13`):**
+  - `public/app.js` و`public/index.html` (`?v=20270118`): فصل البطاقات إلى **«المصادر المستشهَد بها فعليًا»** (ظاهرة افتراضيًا) وقسم مطوي **`<details>`** لـ **«نتائج بحث إضافية غير مستشهَد بها»** بالاعتماد على `evidenceBuckets` أو `matchEvidenceCitedUrls` للجلسات القديمة، إخفاء زر الفتح عند `canOpenFull: false`، إضافة شارة `sourceTier` أحادية اللون، وتفعيل `highlightArabic` للبطاقات العربية غير الشاملة.
+
+
+## 21. إصلاحات مستهدفة: توحيد الشرطة المائلة، زر اللغة الأصلية، إيقاع arXiv، وحارس SSRF عبر DNS (2026-12-25)
+- **توحيد الشرطة المائلة الختامية في مطابقة الإحالات (`src/core/citations.mjs`, `src/agent/research-agent.mjs`, `public/app.js`):** إضافة `normalizeUrlForMatch` / `normalizeUrlForMatchClient` لإزالة شرطة مائلة مفردة اختيارية من المسارات غير الجذرية فقط أثناء المطابقة مع `verifiedUrlsSet` و`openedUrlsSet` و`evidenceByUrl` و`citedUrls` مع إبقاء التحقق الصارم من القوائم البيضاء ورفض `//` والروابط المضللة.
+- **زر «عرض باللغة الأصلية» (`public/app.js`, `public/index.html?v=20270119`):** إضافة `shouldShowAnswerOriginalLangToggle(turn)` لإخفاء الزر عند `primarySourceLang === 'ar'` حتى مع وجود نتيجة بحث ثانوية أجنبية (مع إبقاء الاستثناء عند وجود `originalLangAnswer` مخبّأ)، ومنع التحويل الصامت إلى `'en'` عند الإجابة العربية، ورفع نسختَي `?v=` إلى `?v=20270119`.
+- **إيقاع `arXiv` (`src/servers/stem-connectors.mjs`):** تصدير `ARXIV_MIN_INTERVAL_MS = 3_000` ورفعه من `350ms` إلى `3,000ms` في `arxivConnector.search` و`arxivConnector.open` وداخل احتياط `OR`.
+- **حارس SSRF عبر DNS (`src/core/http-utils.mjs`):** إضافة `assertResolvedHostIsPublic` (`node:dns/promises` + `node:net`) وتقوية `isPrivateOrLoopbackHost` لتغطية عناوين IPv4/IPv6 الخاصة والداخلية و`::ffff:HHHH:HHHH` و`fe80::/10` و`fc00::/7` على الطلب الأول وكل قفزة إعادة توجيه في `fetchTextSafe` و`fetchTextWithAllowedHosts` (مع تمرير أخطاء `ENOTFOUND`/`EAI_*` وإبقاء `127.0.0.1` الصريح لخادم OCR المحلي).
+- **تحسين طفيف لاسترداد ميزانية الترجمة (`server.mjs`):** استرداد وحدة من `dailyTranslateBudget.refund()` عند فشل/إلغاء الطلب الفوري (`< 5s` أو `aborted`) في `/api/translate` و`/api/clean-ocr` أسوةً بـ `dailyHybridBudget`.
+- **التحقق:** `node --check` ناجح على الملفات السبعة المعدّلة والمختبرة، `git diff --check` نظيف، ثوابت `AGENTS.md` للواجهة نظيفة (`?v=20270119` متطابقتان، صفر `<img>`/`<svg>`/`style=`/رموز محظورة، صفر اعتماديات npm، `.env` غير ظاهر أو معدّل)، و`npm test`: **`80/80` ناجح** (`0` فشل، `0` متخطّى، `27.5s`).
+
+
+## 22. ترقية الجودة الأكاديمية: التصنيف المصدري، التفكيك متعدد الأجزاء، منع العدّ المزدوج، وثوابت المصطلحات العربية (`2026-12-25`)
+- **الموصلات وتصنيف المصادر (`src/servers/connector-kit.mjs`, `health-connectors.mjs`, `fulltext-connectors.mjs`, `academic-backbone.mjs`):**
+  - توسيع `SOURCE_TIER_RANK` بثلاث رتب صريحة: `thesis: 3`، `preprint: 3`، و`conference_abstract: 1`؛ وتعديل `DEFAULT_SOURCE_TIER.openalex` من `peer_reviewed` إلى `academic_repository` لمنع وسم الأطروحات والملفات المودعة كـ«محكّم».
+  - إضافة `resolveSortAndYearFrom` لدعم `{ sort, yearFrom }` مباشرةً أو داخل `filters` عبر `europepmc` و`openalex` و`core` و`doaj` و`openaire` و`hal`.
+  - `europepmc`: إزالة `CITED desc` الافتراضي لاعتماد الترتيب حسب الصلة مع إعادة ترتيب مدمج (صلة + هرمية الدليل + حداثة + خفض الضجيج)، إضافة `FIRST_PDATE:[YYYY TO *]` عند `yearFrom`، واستبعاد `Meeting Abstracts`/`Published Erratum`/`Retracted Publication` افتراضيًا ما لم تُطلب صراحةً، وتصنيف `editorial`/`letter`/`comment` إلى `academic_repository` و`PPR`/`preprint` إلى `preprint` و`meeting_abstract` إلى `conference_abstract` والمحذوف/المسحوب إلى `unvetted_upload`.
+  - `openalex`: دالة `classifyOpenAlexSourceTier` (`dissertation` ← `thesis`، `preprint` ← `preprint`، `paratext`/`erratum` ← `unvetted_upload`، `peer_reviewed` فقط لـ `article`/`review`/`book-chapter` داخل مجلة)، وتحديث `openaire`/`hal` لتصنيف الأطروحات والمسودات وملخصات المؤتمرات.
+- **الوكيل والتفكيك والترجمة والمحاور (`src/agent/research-agent.mjs`, `src/core/translation.mjs`, `src/core/citations.mjs`, `src/domains/isced.mjs`):**
+  - إضافة معامِلَي `sort` (`relevance|recent|cited`) و`yearFrom` إلى مخطط `academic_search` وتمريرهما ضمن `filters`.
+  - ترقية `buildAcademicSystemPrompt`: تفكيك إلزامي للأسئلة متعددة الأجزاء، موازنة المراجعات التأسيسية بالدراسات التجريبية الحديثة (`yearFrom: 2018`)، فتح `2–5` أوراق بنص كامل، رفع `maxSteps` إلى `6` (مع حارس مهلة التوليف)، قاعدة «خلو النتيجة أو عدم البحث لا يثبت العدم»، التمييز بين الإشارات المضلِّلة والاضطرابات المركزية والواجهات الترميمية، صرامة التصميم و`n` والتحوّط العلمي المعاير، خاتمة «ملحوظة عن عمق القراءة والتغطية»، وثوابت المصطلحات العلمية والطبية العربية (`نازل/صادر`، `وارد/صاعد`، `ضلالة` مقابل `وهم`، `التحفيز المغناطيسي عبر الجمجمة`، `مُزاح/مُحرَّف`، `جراحة الدماغ مع يقظة المريض`، `سلوك الاستخدام الاستجراري/الآلي`).
+  - مسار Gemini/Anthropic أحادي الجولة: `buildDomainAwareKeywordPrompt` + `parseEnglishSubQueries` لتفكيك السؤال إلى `1–3` استعلامات فرعية متوازية (بصيغة مصفوفة JSON مع احتياط نص مفرد)، ورفع سقف الفتح التلقائي من `3` إلى `4` (حتى `2` من الخادم الأعلى).
+  - إضافة `isLowSignalOffTopicNoise` لتصفية ضجيج `conference_abstract`/`unvetted_upload` بلا تطابق لفظي من `uncitedEvidence` فقط (دون حذف أي مصدر مستشهَد به أبدًا) مع عدّاد `filteredNoiseCount`، وإضافة `computeRecencyMeta` و`countUncitedParagraphs` في `citations.mjs`، وإرجاع `fullTextOpenedCount`/`citedCount`/`uncitedCount`/`filteredNoiseCount`/`recencyMeta` على مسارَي التشغيل، وتحديث `hub-medicine-health` في `isced.mjs` وإضافة قفل المصطلحات العربية في `translation.mjs`.
+- **الواجهة الأمامية (`public/app.js`, `public/index.html`, `public/styles.css` — `?v=20270120`):**
+  - إنهاء العدّ المزدوج (`سجلًا مفتوحًا`) في `createToolDisclosure` بعرض منفصل للمصادر المسترجعة (`مصدرًا مسترجعًا`) والمفتوحة بنص كامل (`بنص كامل`) وإجمالي النتائج (`نتيجة`) مع التوافق العكسي للجلسات القديمة (`shamela_quiet_sessions_v1`)، وإظهار عدد الاستبعاد في `.tool-details` عند وجوده.
+  - إضافة رتب `مسودة أولية` (`preprint`) و`أطروحة جامعية` (`thesis`) و`ملخص مؤتمر` (`conference_abstract`) في `getSourceTierLabel`، وملاحظة الحداثة الأحادية `.recency-note` عند `recencyMeta.hasRecencyGap`، ورفع نسختَي `?v=` إلى `?v=20270120` ضمن الثنائية اللونية `#151412` / `#F4EFE3` وبلا أي صور أو SVG أو رموز محظورة أو `style=` أو `'unsafe-inline'`.
+- **الاختبارات والتحقق:**
+  - تحديث 4 توقعات متأثرة عمدًا بالعقد الجديد في `tests/multi-source.test.mjs` (`maxSteps: 6` في حلقة Meta، `?v=20270120`، محفّز محاكاة `English search sub-queries`، ورتبة `preprint` لسجل `PPR`).
+  - إضافة `tests/academic-quality.test.mjs` (6 اختبارات شاملة تغطي جميع معايير التقييم السبعة: Europe PMC، OpenAlex/OpenAIRE/HAL، منع العدّ المزدوج، التفكيك العصبي متعدد الأجزاء، تصفية الضجيج مع حماية المستشهَد به، قفل المصطلحات والترجمة، وقيود الواجهة والأمان).
+  - النتائج: `node --check` ناجح على `server.mjs` و`public/app.js` وملفات الاختبار؛ `git diff --check` نظيف؛ `npm test`: **`86/86` اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى، `29.8s`)؛ فحص الأسرار: صفر تسريبات حقيقية (`.env` غير موجود في `git status`، ومطابقات `tests/multi-source.test.mjs` الثلاث نصوص محاكاة مقروءة غير عشوائية `hasRealEntropy: False`)؛ ترويسة CSP في `server.mjs` خالية تمامًا من `'unsafe-inline'`.
+  - **فجوات التحقق الصريحة:** لم يكن الخادم المحلي نشطًا على المنفذَين `3080` أو `8787` (`/api/health` غير قابل للوصول) ولم يُنفَّذ اختبار LLM حي (بلا قراءة لملف `.env`)؛ تبقى معايرة الجودة الفعلية على سؤال علم الأعصاب متعدد الأجزاء عبر مزوّد LLM حي مؤجلة حتى تشغيل الخادم بمفتاح صالح.

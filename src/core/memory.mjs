@@ -6,7 +6,7 @@ export const COMPACT_TRIGGER_CHARS = 9_500;
 export const MAX_HISTORY_ITEMS = 8;
 export const MAX_SUMMARY_CHARS = 3_200;
 
-const DELIMITER_TAG_RE = /<\/?(?:session_memory|conversation_history|shamela_source_data|external_source_data|translation_source_data)[^>]*>/gi;
+const DELIMITER_TAG_RE = /<\/?(?:session_memory|conversation_history|shamela_source_data|external_source_data|translation_source_data|ocr_source_data)[^>]*>/gi;
 const ARABIC_TO_ASCII_DIGIT = { '١': 1, '٢': 2, '٣': 3, '٤': 4, '٥': 5 };
 const SECTION_BUDGET_CONFIG = {
   1: { weight: 0.20, floor: 260 },
@@ -172,7 +172,7 @@ export function stripMarkdownUrlsForMemory(text) {
     }
     const label = input.slice(i + 1, labelEnd).trim();
     const rawUrl = input.slice(labelEnd + 2, j - 1).trim();
-    if (label && /^(?:https?:\/\/|javascript:|data:)/i.test(rawUrl)) {
+    if (label && /^(?:https?:\/\/|javascript:|data:|vbscript:|file:)/i.test(rawUrl)) {
       out += label;
       i = j;
       continue;

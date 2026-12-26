@@ -1,0 +1,9 @@
+numpy>=1.26
+opencv-python-headless>=4.10
+pillow>=10.0
+rapidocr-onnxruntime>=1.4
+pytesseract>=0.3.13
+# Recommended on WSL2 / Linux / macOS for Arabic & historical books:
+# kraken>=5.0
+# Optional statistical n-gram scoring (requires C++ compiler on some platforms):
+# kenlm

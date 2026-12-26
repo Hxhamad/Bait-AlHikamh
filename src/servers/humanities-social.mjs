@@ -1,5 +1,5 @@
 import { resolveConnectorBaseUrl } from '../core/config.mjs';
-import { buildCitationMarkdown } from '../core/citations.mjs';
+import { buildCitationMarkdown, trimLabelAtBoundary } from '../core/citations.mjs';
 import { fetchJsonSafe, fetchTextWithAllowedHosts, stripHtmlAndXml } from '../core/http-utils.mjs';
 import { formatAuthors, makeEvidenceItem, withConnectorResilience } from './connector-kit.mjs';
 import { cleanWorldBankPlainText } from './fulltext-kit.mjs';
@@ -37,10 +37,13 @@ export const ericConnector = {
   supportsOpen: false,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ ERIC: قاعدة وزارة التعليم الأمريكية للأبحاث التربوية؛ استخدم مصطلحات إنجليزية مثل curriculum أو special education. تعيد ملخصات فقط.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('ERIC_API_URL', 'https://api.ies.ed.gov/eric/');
+    const parts = [String(query || '').trim()].filter(Boolean);
+    if (filters?.author) parts.push(`author:"${String(filters.author).replace(/"/g, '').trim()}"`);
+    if (filters?.work) parts.push(`title:"${String(filters.work).replace(/"/g, '').trim()}"`);
     const params = new URLSearchParams({
-      search: String(query || '').trim(),
+      search: parts.join(' '),
       rows: String(Math.min(Math.max(limit, 1), 8)),
       format: 'json',
     });
@@ -73,7 +76,7 @@ export const ericConnector = {
             canOpenFull: false,
             contentDepth: 'abstract_only',
             identifiers: { ericId: id },
-            citation: buildCitationMarkdown(`${title.slice(0, 50)} (${id})`, url, [ERIC_URL_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 68)} (${id})`, url, [ERIC_URL_RE]),
           });
         });
         return { items, totalHits: Number(data?.response?.numFound || items.length) };
@@ -96,11 +99,12 @@ export const worldbankConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'للبنك الدولي: يغطي تقارير الاقتصاد والمالية والتنمية والتمويل الإسلامي والنقل؛ استخدم academic_open لجلب النص الكامل للتقرير عند توفره.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('WORLDBANK_API_URL', 'https://search.worldbank.org/api/v3/wds');
+    const qParts = [String(query || '').trim(), String(filters?.work || '').trim(), String(filters?.author || '').trim()].filter(Boolean);
     const params = new URLSearchParams({
       format: 'json',
-      qterm: String(query || '').trim(),
+      qterm: qParts.join(' '),
       rows: String(Math.min(Math.max(limit, 1), 8)),
       fl: 'id,display_title,url,txturl,abstracts,docdt,docty,authors',
     });
@@ -137,7 +141,7 @@ export const worldbankConnector = {
             canOpenFull: Boolean(d.txturl || d.id),
             contentDepth: 'abstract_only',
             identifiers: { wbDocId: String(d.id) },
-            citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, rawUrl, [WORLDBANK_URL_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, rawUrl, [WORLDBANK_URL_RE]),
           });
         });
         return { items, totalHits: Number(data?.total || items.length) };
@@ -220,7 +224,7 @@ export const worldbankConnector = {
             ? 'نص التقرير الكامل مستخرج من ملف text الرسمي للبنك الدولي.'
             : 'ملخص فقط — لا يتوفر ملف نصي كامل قابل للفتح لهذا التقرير.',
           metadata: { wbDocId: String(d.id) },
-          citation: buildCitationMarkdown(`${title.slice(0, 55)}${year ? ` (${year})` : ''}`, rawUrl, [WORLDBANK_URL_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, rawUrl, [WORLDBANK_URL_RE]),
         };
       },
     });
@@ -260,7 +264,11 @@ export const metMuseumConnector = {
         const objects = await Promise.all(ids.map((objId) =>
           fetchJsonSafe(`${base}/v1/objects/${objId}`, {}, { label: 'The Met Museum', signal, timeoutMs: 8_000 })
             .then((r) => r.data)
-            .catch(() => null)
+            .catch((err) => {
+              if (signal?.aborted) throw err;
+              if (err?.status === 404) return null;
+              throw err;
+            })
         ));
         const items = objects.filter(Boolean).map((o) => {
           const objId = String(o.objectID);
@@ -289,7 +297,7 @@ export const metMuseumConnector = {
             canOpenFull: true,
             contentDepth: 'structured_record',
             identifiers: { objectID: objId },
-            citation: buildCitationMarkdown(`${title.slice(0, 50)} (Met #${objId})`, url, [MET_URL_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 68)} (Met #${objId})`, url, [MET_URL_RE]),
           });
         });
         return { items, totalHits: Number(data?.total || items.length) };
@@ -338,7 +346,7 @@ export const metMuseumConnector = {
           contentDepth: 'structured_record',
           footnotes: o.accessionNumber ? `Accession Number: ${o.accessionNumber}` : '',
           metadata: { objectID: objId },
-          citation: buildCitationMarkdown(`${title.slice(0, 50)} (Met #${objId})`, `https://www.metmuseum.org/art/collection/search/${objId}`, [MET_URL_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 68)} (Met #${objId})`, `https://www.metmuseum.org/art/collection/search/${objId}`, [MET_URL_RE]),
         };
       },
     });

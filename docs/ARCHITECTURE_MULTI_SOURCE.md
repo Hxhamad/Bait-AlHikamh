@@ -2,6 +2,8 @@
 
 **التاريخ:** 2026-12-24
 **الحالة:** معتمدة للتنفيذ (المرحلة الأولى — البحث والتحقّق الحي)
+
+> **تحديث الحالة (2026-12-25):** تم دمج التخصصات الـ 21 سابقًا في **١٠ محاور بحثية موحّدة (ISCED-F)** مع توافق كامل لمعرّفات `isced-*` السابقة، وتحديث السجل إلى **٢٨ خادمًا موحّدًا** (`26` بلا مفتاح + `2` اختياريان: `openalex` و`core`) بحدّ أقصى **`MAX_ACTIVE_SERVERS = 5`** للخوادم النشطة في الطلب الواحد، مع إضافة خادم OCR المحلي غير المعتمد على LLM/VLM (`ocr-sidecar/` و`src/servers/ocr-sidecar.mjs`, `pipeline_version: "2"`). تبقى الأقسام أدناه مرجعًا تاريخيًا لبحث المرحلة الأولى وتدقيق الواجهات الحية.
 **الهدف:** تحويل **«بيت الحكمة» (Bayt Al-Hikamh)** من قارئ ومحقّق مقتصر على المكتبة الشاملة إلى **وكيل بحث أكاديمي عربي موثّق** لطلبة الجامعات العربية عبر جميع التخصصات الـ 21 (ISCED-F)، مع حفظ الصفر اعتماديات، الصرامة الأمنية، التحقّق الحتمي من الإحالات، والهدوء البصري الثنائي (`#F4EFE3` / `#151412`).
 
 ---
@@ -133,3 +135,28 @@ src/
   1. إلزام `https://` فقط ورفض المنافذ غير القياسية (`443`).
   2. تحليل DNS (`dns.lookup(..., { all: true })`) قبل كل اتصال، وحظر loopback (`127.0.0.0/8`, `::1`)، الشبكات الخاصة RFC 1918 (`10/8`, `172.16/12`, `192.168/16`)، link-local/metadata (`169.254.0.0/16`, `fe80::/10`)، وULA (`fc00::/7`)، وتعطيل إعادة التوجيه التلقائي (`redirect: 'manual'`).
   3. إلزام قائمة أدوات للقراءة فقط (`readOnlyHint === true` مع موافقة يدوية صريحة) ومهلة اتصال قصيرة وحجم استجابة محدود.
+
+---
+
+## ٥. تحديث مصادر نصوص الكتب والمقررات المفتوحة (2026-12-25)
+
+أُجري فحص شبكي حيّ إضافي لمصادر الكتب والمقررات المفتوحة التي توفّر **نصوصًا كاملة فعلية** (لا مجرد بيانات وصفية) ضمن قيود المشروع (صفر اعتماديات، قراءة فقط، حماية SSRF، بلا مفاتيح):
+
+- **الموصّلات المفعّلة (7 بلا مفاتيح، ليصل السجل إلى 28 خادمًا / 24 تدعم `supportsOpen: true`):**
+  - `gutenberg` (`src/servers/book-connectors.mjs`): OPDS Atom XML مع تصفية مداخل الفئات (`authors`/`subjects`/`bookshelves`) وجلب `pg{id}.txt` مع إزالة الترويسة/التذييل وانتقاء الفصول الأقرب للاستعلام.
+  - `turath` (`src/servers/book-connectors.mjs`): واجهة `api.turath.io` v3 (`search` + `page`) كمساند/احتياط سريع لـ `shamela` بصيغة JSON. *(ملاحظة: واجهة عامة غير موثّقة وتتداخل تغطيتها كثيرًا مع الشاملة.)*
+  - `internet_archive` (`src/servers/book-connectors.mjs`): `advancedsearch.php` + `metadata` + بحث داخلي `inside.php` عند توفر `hOCR`/`Abbyy` ثم احتياط `_djvu.txt` بسقف `1.2MB` وقائمة بيضاء للنطاقات `*.us.archive.org` و`*.ca.archive.org`. *(ملاحظة: نصوص OCR العربية قد تحتوي أخطاء مطبعية طفيفة.)*
+  - `libretexts` (`src/servers/textbook-connectors.mjs`): `commons.libretexts.org/api/v1/commons/catalog` + `toc` + جلب فصول `<section class="mt-content-container">` (تجنّب `@api/deki/site/search` الذي يعيد `403`).
+  - `openstax` (`src/servers/textbook-connectors.mjs`): `apps/cms/api/v2/pages/?type=books.Book` (130 كتابًا محكّمًا، كاش 60 دقيقة) + فهرس `window.__PRELOADED_STATE__.content.book.tree` + استخراج `<main>` مع حذف `<annotation>` لمنع تكرار رموز MathML.
+  - `wikisource_en` و`wikibooks` (`ar`/`en`) (`src/servers/academic-backbone.mjs`) + إضافة احتياط `action=parse&prop=text` داخل `createWikimediaConnector` (يعالج أيضًا الصفحات المضمّنة التي تعود بـ `extract: ""` في `wikisource_ar`).
+- **ترقية OpenAlex الاختياري:** دعم `filters.openalexTypes` (مثل `book|book-chapter`) مع إرجاع `workType` وعودة تلقائية بلا مرشّح عند خلو النتائج.
+- **مستبعدات الفحص الحي (بسبب الحجب أو المصادقة أو عدم إتاحة النص الكامل):**
+  - `NCBI Bookshelf` (`db=books`): `efetch` لا يوفّر نص XML كاملًا، وصفحة الويب محمية بـ Google reCAPTCHA.
+  - `Hindawi` (`hindawi.org`), `Gallica BnF` (`gallica.bnf.fr/SRU`), `Pressbooks` (`opentextbc.ca`): تحدّي Cloudflare (`403 Just a moment...`).
+  - `Dorar.net` (`dorar_api.json`): `403` محجوب.
+  - `DOAB` / `OAPEN`: `/rest/search` يعيد `403` و`/server/api/...` يعيد `404`.
+  - `Standard Ebooks OPDS`: `401` يتطلب اشتراكًا.
+  - `Gutendex`, `ArchiveLab`, `Scaife Perseus`: انتهاء مهلة (> 9 ثوانٍ) في الفحص الحي.
+- **مجموعات نصية عربية للتحميل المجمّع مستقبلًا (Offline فقط — غير مدمجة لعدم وجود REST API حي بلا مفاتيح):**
+  - **OpenITI** (`github.com/OpenITI/RELEASE`): نصوص تراثية عربية ما قبل حديثة بصيغة نص صريح نظيف.
+  - **Hindawi Arabic E-Book Corpus** (`researchdata.se`): ~1,745 كتابًا عربيًا حديثًا بصيغة نص صريح.

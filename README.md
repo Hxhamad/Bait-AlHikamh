@@ -1,17 +1,18 @@
 # بيت الحكمة — Bait Al-Hikamh
 
-وكيل بحث أكاديمي عربي موثّق بالذكاء الاصطناعي لطلبة الجامعات العربية عبر **١٠ محاور بحثية أكاديمية (ISCED-F)** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يجمع **«بيت الحكمة»** بين **المكتبة الشاملة** (`mcp.shamela.ws`) و**١٨ خادمًا أكاديميًا ومفتوحًا تعمل بلا مفاتيح**، بالإضافة إلى **خادمَي نص كامل اختياريَّين** (`openalex` و`core`) بوضع **القراءة فقط** عبر وسيط محلي على نفس النطاق (Same-Origin Proxy)، مع استرجاع النصوص الكاملة مفتوحة الوصول وتحقق حتمي من الإحالات ومقابلة **الترجمة العربية** بـ **النص الأصلي**.
+وكيل بحث أكاديمي عربي موثّق بالذكاء الاصطناعي لطلبة الجامعات العربية عبر **١٠ محاور بحثية أكاديمية (ISCED-F)** بواجهة عربية هادئة ومن دون اعتماديات برمجية خارجية (`Node.js >= 20` + HTML/CSS/ES Modules). يجمع **«بيت الحكمة»** بين **المكتبة الشاملة** (`mcp.shamela.ws`) و**٢٥ خادمًا أكاديميًا ومفتوحًا ومصادر كتب ومقررات تعمل بلا مفاتيح**، بالإضافة إلى **خادمَي نص كامل اختياريَّين** (`openalex` و`core`) بوضع **القراءة فقط** عبر وسيط محلي على نفس النطاق (Same-Origin Proxy)، مع استرجاع النصوص الكاملة مفتوحة الوصول وتحقق حتمي من الإحالات ومقابلة **الترجمة العربية** بـ **النص الأصلي**.
 
-> Bait Al-Hikamh is a zero-dependency Arabic academic research agent covering 10 unified ISCED-F research hubs (with full legacy ID aliases) and 21 registered read-only MCP/REST connectors (19 keyless always-available + 2 optional-key OA full-text aggregators), OA full-text retrieval with SSRF-safe host allowlisting, strict per-connector citation verification, customizable server stacks, and on-demand domain-aware academic translation.
+> Bait Al-Hikamh is a zero-dependency Arabic academic research agent covering 10 unified ISCED-F research hubs (with full legacy ID aliases) and 28 registered read-only MCP/REST connectors (26 keyless always-available + 2 optional-key OA full-text aggregators), including 7 open book/textbook sources (Project Gutenberg, Wikibooks, Wikisource EN, LibreTexts, OpenStax, Turath.io, Internet Archive), OA full-text retrieval with SSRF-safe host allowlisting, strict per-connector citation verification, customizable server stacks, and on-demand domain-aware academic translation.
 
 ## المزايا الرئيسية
 
 1. **١٠ محاور بحثية أكاديمية (ISCED-F) + هيكل خوادم مخصّص مستقل**
    - اختيار أي محور من المحاور الـ 10 يفعّل تلقائيًا حزمة خوادمه الافتراضية وتنبيهه المنهجي (عدم الفتوى للشريعة، عدم التشخيص للطب، عدم الاستشارة القانونية للقانون)، مع حفظ التوافق الكامل مع معرّفات `isced-*` السابقة.
    - وضع **«هيكل خوادم مخصّص»** مستقل تمامًا يتيح اختيار حتى **٥ خوادم** متاحة في الاستعلام الواحد، وحفظ/تحميل/حذف الهياكل المسمّاة محليًا في متصفحك (`localStorage`).
-2. **٢١ خادم معرفة موحّدًا (١٩ بلا مفاتيح + خادما نص كامل اختياريان)**
+2. **٢٨ خادم معرفة موحّدًا (٢٦ بلا مفاتيح + خادما نص كامل اختياريان)**
    - **MCP (قراءة فقط):** `shamela` (`mcp.shamela.ws`)، `quran_mcp` (`quran.ai/mcp` محصور في ٤ أدوات قراءة فقط).
-   - **العمود الفقري الأكاديمي:** `doaj` (يشمل مجلات عربية مفتوحة)، `openaire` v2 (سريع ويدعم الملخصات العربية)، `hal`، `wikipedia` (`ar`/`en`)، `wikisource_ar`.
+   - **العمود الفقري الأكاديمي:** `doaj` (يشمل مجلات عربية مفتوحة)، `openaire` v2 (سريع ويدعم الملخصات العربية)، `hal`، `wikipedia` (`ar`/`en`)، `wikisource_ar` (مع احتياط `action=parse` للصفحات المضمّنة).
+   - **الكتب والمقررات المفتوحة والتراث (`supportsOpen: true`):** `gutenberg` (OPDS + UTF-8 `.txt` لأكثر من 70,000 كتاب)، `wikibooks` (`ar`/`en`)، `wikisource_en` (مع احتياط `action=parse`)، `libretexts` (`commons` API + TOC + فصول HTML)، `openstax` (CMS API + 130 كتابًا جامعيًا محكّمًا SSR HTML)، `turath` (`api.turath.io` JSON سريع للكتب التراثية العربية)، و`internet_archive` (`inside.php` مع احتياط `_djvu.txt` بسقف حجم آمن).
    - **العلوم والهندسة والطاقة والأرض:** `arxiv` (مع فتح HTML الرسمي `arxiv.org/html`)، `nvd` (CVE 2.0 مرتّب بالأحدث)، `osti`، `pubchem`، `gbif`، `usgs`.
    - **الطب والصحة العامة:** `europepmc` (يغطي MEDLINE والنص الكامل JATS XML مع احتياط سريع عبر `NCBI PMC efetch`)، `clinicaltrials` v2، `openfda` (بحث محصور النطاق مع فتح نشرات الأدوية الكاملة عبر `set_id`).
    - **التربية والاقتصاد والفنون:** `eric`، `worldbank` v3 (مع فتح النصوص الكاملة `txturl` بعد فحص النطاق وإعادة التوجيه)، `met_museum` v1.1.
@@ -57,20 +58,47 @@
 │   │   ├── stem-connectors.mjs     # arXiv, NVD, OSTI, PubChem, GBIF, USGS
 │   │   ├── health-connectors.mjs   # Europe PMC, ClinicalTrials, openFDA
 │   │   ├── humanities-social.mjs   # ERIC, World Bank v3, Met v1.1
-│   │   └── registry.mjs            # السجل الموحّد (21 خادمًا: 19 بلا مفتاح + 2 اختياريان)، حد الخوادم (5)، والتوجيه
+│   │   ├── book-connectors.mjs     # Gutenberg, Turath.io, Internet Archive
+│   │   ├── textbook-connectors.mjs # LibreTexts, OpenStax
+│   │   ├── ocr-sidecar.mjs         # عميل خادم OCR المحلي (معالجة صور أرشيف الإنترنت، تخزين مؤقت، وحماية SSRF)
+│   │   └── registry.mjs            # السجل الموحّد (28 خادمًا: 26 بلا مفتاح + 2 اختياريان)، حد الخوادم (5)، والتوجيه
 │   └── agent/
 │       └── research-agent.mjs      # وكيل البحث متعدّد المصادر والفتح التلقائي والاختيار الواعي بالأقسام
+├── ocr-sidecar/
+│   ├── server.py                   # خادم OCR المحلي الموجّه بالخط (GET /health, POST /ocr، بلا LLM/VLM)
+│   ├── preprocess.py               # التحقق من الصور والمعالجة الأولية (OpenCV/Sauvola/Deskew)
+│   ├── engines.py                  # توجيه المحركات (Kraken للعربية، Tesseract/RapidOCR للاتينية وغيرها)
+│   ├── postprocess.py              # تصحيح حتمي بعد OCR مع دعم KenLM الاختياري
+│   ├── download_models.py          # تنزيل نماذج Kraken والتحقق من بصمة SHA-256
+│   ├── start-sidecar.ps1           # مشغّل PowerShell لتشغيل الخادم داخل WSL2 مع تمرير OCR_SIDECAR_TOKEN
+│   ├── test_sidecar.py             # اختبارات unittest لخادم OCR المحلي وحراسات HTTP/الصور
+│   └── README.md                   # دليل إعداد وتشغيل خادم OCR المحلي
 ├── public/
 │   ├── index.html                  # الهيكل العربي RTL وباني الهياكل ومقعد القراءة المقابل
 │   ├── styles.css                  # النظام الثنائي الكتّاني (#F4EFE3 و#151412) بخط Scheherazade New
 │   └── app.js                      # منطق الواجهة وشارات عمق المحتوى والتحقّق العميل والترجمة عند الطلب
 ├── tests/
 │   ├── smoke.test.mjs              # اختبارات الدخان والأمان والمهام غير المتزامنة
-│   └── multi-source.test.mjs       # اختبارات السجل والمحاور والنص الكامل والترجمة والمرونة وثوابت الواجهة
+│   └── multi-source.test.mjs       # اختبارات السجل والمحاور والنص الكامل والترجمة وOCR والمرونة وثوابت الواجهة
 ├── package.json                    # تعريف المشروع وأوامر التشغيل والاختبار (صفر اعتماديات)
 ├── .env.example                    # قالب متغيرات البيئة (بلا أسرار)
-└── PROJECT_LOG.md                  # سجل العمليات والمراحل الكامل (الأقسام 1–13)
+└── PROJECT_LOG.md                  # سجل العمليات والمراحل الكامل (الأقسام 1–17)
 ```
+
+## مسارات واجهة الخادم (HTTP API)
+
+- `GET /api/health` — حالة الخادم والموصلات وخادم OCR المحلي (عند ضبط `APP_ACCESS_TOKEN` تُحجب التفاصيل الحساسة مثل `llm` و`translation` و`shamela.url` و`ocrSidecar.engines` و`cacheEntries` دون رمز وصول صالح).
+- `GET /api/categories` — أقسام المكتبة الشاملة الرسمية الـ 40.
+- `GET /api/specializations` — المحاور البحثية الـ 10 (ISCED-F) وتوافق معرّفات `isced-*` السابقة.
+- `GET /api/servers` — سجل الخوادم الـ 28 المتاحة والمرشّحات المدعومة لكل خادم.
+- `POST /api/mcp` — وسيط MCP للقراءة فقط للمكتبة الشاملة.
+- `POST /api/research/jobs` / `GET /api/research/jobs/:id` / `DELETE /api/research/jobs/:id` — مهام البحث غير المتزامنة وإلغاؤها.
+- `POST /api/research/hybrid` — بث NDJSON للبحث الهجين (للتوافق الخلفي).
+- `POST /api/open-page` — فتح صفحة من المكتبة الشاملة مع فصل `المتن` و`حاشية المحقق`.
+- `POST /api/open-source` — فتح النص الكامل أو السجل الكامل من أي خادم غير الشاملة.
+- `POST /api/translate` — ترجمة أكاديمية عند الطلب مع قفل الثوابت العلمية وذاكرة LRU.
+- `POST /api/clean-ocr` — تنقيح نصوص OCR عند الطلب مع منع التخمين ووسم `[غير مقروء]`.
+- `POST /api/ocr-page` — قراءة صور صفحات أرشيف الإنترنت عبر خادم OCR المحلي (`ocr-sidecar/`، بلا LLM/VLM).
 
 ## التشغيل المحلي
 
@@ -88,7 +116,7 @@ npm start
 | --- | --- | --- |
 | `PORT` / `HOST` | `3080` / `127.0.0.1` | منفذ وواجهة الاستماع |
 | `SHAMELA_MCP_URL` / `QURAN_MCP_URL` | الخوادم الرسمية | عناوين خوادم MCP للقراءة فقط |
-| `TRUST_PROXY` / `ALLOWED_ORIGINS` | `false` / فارغ | إعدادات النشر خلف Reverse Proxy |
+| `TRUST_PROXY` / `TRUST_PROXY_HOPS` / `ALLOWED_ORIGINS` | `false` / `1` / فارغ | إعدادات النشر خلف Reverse Proxy (يستخرج عنوان العميل من أقصى يمين `X-Forwarded-For` بعد `TRUST_PROXY_HOPS` قفزة موثوقة) |
 | `APP_ACCESS_TOKEN` | فارغ | رمز وصول اختياري (`Bearer` / `x-access-token`) |
 | `DAILY_HYBRID_LIMIT` / `DAILY_TRANSLATE_LIMIT` | `200` / `300` | سقوف يومية لحماية الرصيد (`0` = بلا حد) |
 | `LLM_PROVIDER` / `LLM_MODEL` / `DEEPSEEK_API_KEY` | `deepseek` / `deepseek-flash` | مزوّد البحث الهجين الافتراضي |
@@ -97,6 +125,7 @@ npm start
 | `TRANSLATION_PROVIDER` / `TRANSLATION_MODEL` / `TRANSLATION_BASE_URL` / `TRANSLATION_API_KEY` / `TRANSLATION_REASONING_EFFORT` | يرث من `LLM_*` (`none` مع DeepSeek، `minimal` مع Meta) | تخصيص نموذج مستقل للترجمة |
 | `NVD_API_KEY` / `OPENFDA_API_KEY` / `NCBI_API_KEY` | فارغ | اختيارية لرفع حدود الاستعلام (`NCBI_API_KEY` يرفع حد `PMC efetch` لاحتياط النص الكامل) |
 | `OPENALEX_API_KEY` / `CORE_API_KEY` | فارغ | اختيارية لتفعيل موصلَي النص الكامل الإضافيَّين واحتياطيات سلسلة DOI |
+| `OCR_SIDECAR_URL` / `OCR_SIDECAR_TOKEN` | فارغ | اختياري لربط خادم OCR المحلي غير المعتمد على LLM/VLM (`ocr-sidecar/server.py`، مثال: `http://127.0.0.1:8787`) مع رمز Bearer اختياري لحماية `/health` و`/ocr` |
 
 ## ضمانات السلامة والخصوصية
 

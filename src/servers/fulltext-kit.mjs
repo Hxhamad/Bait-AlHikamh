@@ -4,7 +4,6 @@ import {
   extractXmlBlocks,
   extractXmlTagText,
   fetchJsonSafe,
-  fetchTextSafe,
   fetchTextWithAllowedHosts,
   stripHtmlAndXml,
 } from '../core/http-utils.mjs';
@@ -201,12 +200,41 @@ export function extractJatsFullText(xml, { maxChars = DEFAULT_MAX_CHARS } = {}) 
   const pieces = [];
   if (abstract) pieces.push(`## Abstract\n${abstract}`);
 
+function serializeJatsTablesAndFormulas(bodyBlock, maxTables = 4) {
+  const out = [];
+  const tableBlocks = extractBalancedInnerBlocks(bodyBlock, ['table-wrap']).slice(0, maxTables);
+  for (const tb of tableBlocks) {
+    const label = extractXmlTagText(tb.inner, 'label');
+    const caption = extractXmlTagText(tb.inner, 'caption');
+    const rowBlocks = extractBalancedInnerBlocks(tb.inner, ['tr']).slice(0, 12);
+    const rows = rowBlocks.map((rb) => {
+      const cells = extractBalancedInnerBlocks(rb.inner, ['th', 'td'])
+        .map((c) => stripHtmlAndXml(c.inner).replace(/\|/g, '/').replace(/\s+/g, ' ').trim());
+      return cells.length ? `| ${cells.join(' | ')} |` : '';
+    }).filter(Boolean);
+    if (rows.length || caption) {
+      const head = [label, caption].filter(Boolean).join(': ');
+      const tableText = trimAtBoundary([head ? `### ${head}` : '', ...rows].filter(Boolean).join('\n'), 1200);
+      if (tableText) out.push(tableText);
+    }
+  }
+  const formulaBlocks = extractBalancedInnerBlocks(bodyBlock, ['disp-formula']).slice(0, 6);
+  for (const fb of formulaBlocks) {
+    const label = extractXmlTagText(fb.inner, 'label');
+    const tex = extractXmlTagText(fb.inner, 'tex-math') || stripHtmlAndXml(fb.inner);
+    const cleaned = tex.replace(/\s+/g, ' ').trim();
+    if (cleaned) out.push(`[Formula${label ? ` ${label}` : ''}: ${cleaned.slice(0, 300)}]`);
+  }
+  return out;
+}
+
   const lines = extractStructuredTitleAndParas(cleanedBody, {
     headingTags: ['title'],
     paraTags: ['p'],
     skipTags: ['ref-list', 'caption', 'fig', 'table-wrap', 'disp-formula'],
   });
   for (const line of lines) pieces.push(line);
+  for (const extra of serializeJatsTablesAndFormulas(cleanedBody)) pieces.push(extra);
 
   const combined = dedupeSequential(pieces).join('\n\n');
   return {
@@ -315,11 +343,11 @@ export function extractArxivHtmlFullText(html, { maxChars = DEFAULT_MAX_CHARS } 
   cleaned = removeSectionByClass(cleaned, 'ltx_appendix');
 
   const pieces = [];
-  const absMatch = cleaned.match(/<div[^>]*class="[^"]*\bltx_abstract\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-  if (absMatch) {
-    const absText = stripHtmlAndXml(absMatch[1]).replace(/^Abstract\s*[:.]?\s*/i, '').trim();
+  const absBlock = extractBalancedTagByClass(cleaned, 'div', 'ltx_abstract');
+  if (absBlock) {
+    const absText = stripHtmlAndXml(absBlock.inner).replace(/^Abstract\s*[:.]?\s*/i, '').trim();
     if (absText) pieces.push(`## Abstract\n${absText}`);
-    cleaned = cleaned.replace(absMatch[0], ' ');
+    cleaned = `${cleaned.slice(0, absBlock.start)} ${cleaned.slice(absBlock.end)}`;
   }
 
   const blockRe = /<(h[1-4]|p)([^>]*)>([\s\S]*?)<\/\1>/gi;
@@ -368,7 +396,10 @@ export function extractGrobidTeiFullText(xml, { maxChars = DEFAULT_MAX_CHARS } =
   const textBlock = extractBalancedInnerBlocks(teiContainer, ['text'], ['teiheader', 'back', 'listbibl'])[0]?.inner || '';
   const innerBody = extractBalancedInnerBlocks(textBlock, ['body'], ['back', 'listbibl'])[0]?.inner;
   const sectionScope = innerBody !== undefined ? innerBody : textBlock;
-  const cleanedScope = removeTagBlocksCaseInsensitive(sectionScope, ['back', 'listbibl', 'listBibl', 'figure', 'formula', 'ref']);
+  const withoutBibr = sectionScope
+    .replace(/<ref\b[^>]*\btype\s*=\s*["']bibr["'][^>]*\/>/gi, ' ')
+    .replace(/<ref\b[^>]*\btype\s*=\s*["']bibr["'][^>]*>[\s\S]*?<\/ref>/gi, ' ');
+  const cleanedScope = removeTagBlocksCaseInsensitive(withoutBibr, ['back', 'listbibl', 'figure', 'formula']);
 
   const pieces = [];
   if (abstractText) pieces.push(`## Abstract\n${abstractText}`);
@@ -423,6 +454,597 @@ export function cleanWorldBankPlainText(rawText, { maxChars = DEFAULT_MAX_CHARS 
   return trimAtBoundary(dedupeSequential(paragraphs).join('\n\n'), maxChars);
 }
 
+const GUTENBERG_START_RE = /\*{3}\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*{3}/i;
+const GUTENBERG_END_RE = /\*{3}\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*{3}/i;
+const BOOK_HEADING_LINE_RE = /^(?:CHAPTER|BOOK|PART|SECTION|ACT|LETTER|CANTO|LECTURE|VOLUME)\s+(?:[IVXLCDM\d]+|[A-Z][A-Za-z-]+)\b[^\n]{0,100}$/i;
+const MATHJAX_MACRO_RE = /\\(?:newcommand|renewcommand|DeclareMathOperator|providecommand)\b/;
+
+export function cleanGutenbergPlainText(rawText, { query = '', maxChars = DEFAULT_MAX_CHARS } = {}) {
+  let text = String(rawText || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+  if (!text.trim()) return '';
+
+  const startMatch = GUTENBERG_START_RE.exec(text);
+  if (startMatch) {
+    text = text.slice(startMatch.index + startMatch[0].length);
+  }
+  const endMatch = GUTENBERG_END_RE.exec(text);
+  if (endMatch) {
+    text = text.slice(0, endMatch.index);
+  }
+
+  const lines = text.split('\n').map((line) => line.replace(/[ \t]+/g, ' ').trim());
+  const paragraphs = [];
+  let buf = [];
+  const flush = () => {
+    if (!buf.length) return;
+    const joined = buf.join(' ').replace(/\s+/g, ' ').trim();
+    buf = [];
+    if (joined) paragraphs.push(joined);
+  };
+
+  for (const line of lines) {
+    if (!line) {
+      flush();
+      continue;
+    }
+    if (BOOK_HEADING_LINE_RE.test(line) && !/[.!?]$/.test(line)) {
+      flush();
+      paragraphs.push(`## ${line}`);
+      continue;
+    }
+    buf.push(line);
+    if (buf.join(' ').length > 1_100) flush();
+  }
+  flush();
+
+  const cleaned = dedupeSequential(paragraphs).join('\n\n');
+  if (!cleaned) return '';
+  return String(query || '').trim()
+    ? selectRelevantExcerpt(cleaned, query, maxChars)
+    : trimAtBoundary(cleaned, maxChars);
+}
+
+function removeElementsByClass(html, tagNames, classPattern) {
+  const tagSet = new Set(tagNames.map((t) => t.toLowerCase()));
+  const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9:_-]*)(?:\s[^>]*)?\/?>/g;
+  const classRe = new RegExp(`class\\s*=\\s*["'][^"']*(?:${classPattern})[^"']*["']`, 'i');
+  const out = [];
+  let cursor = 0;
+  let skipTag = null;
+  let skipDepth = 0;
+  let match;
+  while ((match = tagRe.exec(html)) !== null) {
+    const full = match[0];
+    const isClose = full.startsWith('</');
+    const isSelfClose = full.endsWith('/>');
+    const rawName = match[1].toLowerCase();
+    const localName = rawName.includes(':') ? rawName.split(':').pop() : rawName;
+
+    if (skipTag) {
+      if (localName === skipTag && !isSelfClose) {
+        if (isClose) {
+          skipDepth -= 1;
+          if (skipDepth <= 0) {
+            skipTag = null;
+            cursor = match.index + full.length;
+          }
+        } else {
+          skipDepth += 1;
+        }
+      }
+      continue;
+    }
+
+    if (!isClose && !isSelfClose && tagSet.has(localName) && classRe.test(full)) {
+      out.push(html.slice(cursor, match.index));
+      skipTag = localName;
+      skipDepth = 1;
+    }
+  }
+  if (!skipTag) out.push(html.slice(cursor));
+  return out.join(' ');
+}
+
+function extractBalancedTagByClass(html, tagName, classToken) {
+  const openRe = new RegExp(`<${tagName}\\b[^>]*\\bclass\\s*=\\s*["'][^"']*\\b${classToken}\\b[^"']*["'][^>]*>`, 'i');
+  const m = openRe.exec(html);
+  if (!m) return null;
+  const start = m.index;
+  const startInner = start + m[0].length;
+  const tagRe = new RegExp(`<\\/?${tagName}(?:\\s[^>]*)?\\/?>`, 'gi');
+  tagRe.lastIndex = startInner;
+  let depth = 1;
+  let tok;
+  while ((tok = tagRe.exec(html)) !== null) {
+    const full = tok[0];
+    if (full.endsWith('/>')) continue;
+    if (full.startsWith('</')) {
+      depth -= 1;
+      if (depth === 0) {
+        return { start, end: tok.index + full.length, inner: html.slice(startInner, tok.index) };
+      }
+    } else {
+      depth += 1;
+    }
+  }
+  return { start, end: html.length, inner: html.slice(startInner) };
+}
+
+function extractBalancedSectionByClass(html, classToken) {
+  return extractBalancedTagByClass(html, 'section', classToken)?.inner || '';
+}
+
+export function extractWikimediaParsedHtmlText(html, { maxChars = DEFAULT_MAX_CHARS } = {}) {
+  const raw = String(html || '');
+  if (!raw.trim()) return '';
+
+  let cleaned = removeTagBlocksCaseInsensitive(raw, ['style', 'script', 'noscript', 'svg', 'figure']);
+  cleaned = removeElementsByClass(cleaned, ['table'], '\\b(?:navbox|infobox|metadata|ambox|sistersitebox|mbox-small)\\b');
+  cleaned = removeElementsByClass(cleaned, ['div', 'span'], '\\b(?:mw-editsection|ws-noexport|wst-header|noprint|reference)\\b');
+
+  const pieces = extractStructuredTitleAndParas(cleaned, {
+    headingTags: ['h1', 'h2', 'h3', 'h4'],
+    paraTags: ['p', 'dd', 'li'],
+    skipTags: ['style', 'script', 'table', 'figure'],
+  }).filter((line) => line.length >= 2);
+
+  if (pieces.length === 0) {
+    const fallback = stripHtmlAndXml(cleaned);
+    return fallback ? trimAtBoundary(fallback, maxChars) : '';
+  }
+  return trimAtBoundary(dedupeSequential(pieces).join('\n\n'), maxChars);
+}
+
+export function extractLibreTextsHtmlFullText(html, { maxChars = DEFAULT_MAX_CHARS } = {}) {
+  const raw = String(html || '');
+  if (!raw.trim()) return '';
+
+  let cleaned = removeTagBlocksCaseInsensitive(raw, ['script', 'style', 'nav', 'header', 'footer', 'svg', 'noscript', 'aside', 'annotation', 'mjx-assistive-mml']);
+  const container = extractBalancedSectionByClass(cleaned, 'mt-content-container')
+    || extractBalancedInnerBlocks(cleaned, ['article', 'main', 'body'])[0]?.inner
+    || cleaned;
+
+  const trimmedContainer = removeTagBlocksCaseInsensitive(container, ['script', 'style', 'nav', 'header', 'footer', 'svg', 'noscript', 'aside', 'annotation', 'mjx-assistive-mml']);
+  const pieces = extractStructuredTitleAndParas(trimmedContainer, {
+    headingTags: ['h1', 'h2', 'h3', 'h4'],
+    paraTags: ['p', 'li'],
+    skipTags: ['nav', 'aside', 'figure', 'script', 'style'],
+  }).filter((line) => {
+    if (!line) return false;
+    if (MATHJAX_MACRO_RE.test(line)) return false;
+    if (line.startsWith('## ')) return line.length > 4 && line.length <= 160;
+    return line.length >= 18;
+  });
+
+  return trimAtBoundary(dedupeSequential(pieces).join('\n\n'), maxChars);
+}
+
+function flattenOpenStaxTree(node, out = []) {
+  if (!node || typeof node !== 'object') return out;
+  const slug = String(node.slug || '').trim();
+  const title = stripHtmlAndXml(node.title || '');
+  const children = Array.isArray(node.contents) ? node.contents : [];
+  if (children.length > 0) {
+    for (const child of children) flattenOpenStaxTree(child, out);
+  } else if (slug && /^[a-z0-9-]{1,100}$/.test(slug) && title) {
+    out.push({ title, slug });
+  }
+  return out;
+}
+
+function extractBalancedJsonObject(str, startIdx) {
+  let idx = startIdx;
+  while (idx < str.length && /\s/.test(str[idx])) idx += 1;
+  if (str[idx] !== '{') return '';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = idx; i < str.length; i++) {
+    const ch = str[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return str.slice(idx, i + 1);
+    }
+  }
+  return '';
+}
+
+export function extractOpenStaxPageData(html, { maxChars = DEFAULT_MAX_CHARS } = {}) {
+  const raw = String(html || '');
+  if (!raw.trim()) return { bookTitle: '', sections: [], text: '' };
+
+  let bookTitle = '';
+  let sections = [];
+  const markerRe = /window\.__PRELOADED_STATE__\s*=\s*/;
+  const markerMatch = markerRe.exec(raw);
+  if (markerMatch) {
+    const jsonStart = markerMatch.index + markerMatch[0].length;
+    const scriptEnd = raw.indexOf('</script>', jsonStart);
+    const sliceEnd = scriptEnd !== -1 ? scriptEnd : raw.length;
+    const scriptTail = raw.slice(jsonStart, sliceEnd);
+    const jsonStr = extractBalancedJsonObject(scriptTail, 0)
+      || scriptTail.trim().replace(/;\s*(?:\/\/[^\n]*)?$/, '').replace(/;$/, '');
+    if (jsonStr) {
+      try {
+        const parsed = JSON.parse(jsonStr);
+        bookTitle = stripHtmlAndXml(parsed?.content?.book?.title || '');
+        const tree = parsed?.content?.book?.tree;
+        if (tree) sections = flattenOpenStaxTree(tree, []);
+      } catch {
+        // Ignore malformed preloaded state and still parse <main> HTML
+      }
+    }
+  }
+
+  let cleaned = removeTagBlocksCaseInsensitive(raw, ['script', 'style', 'nav', 'header', 'footer', 'svg', 'noscript', 'annotation', 'mjx-assistive-mml']);
+  const mainInner = extractBalancedInnerBlocks(cleaned, ['main'])[0]?.inner || cleaned;
+  cleaned = removeTagBlocksCaseInsensitive(mainInner, ['script', 'style', 'nav', 'header', 'footer', 'svg', 'noscript', 'annotation', 'mjx-assistive-mml']);
+
+  const pieces = extractStructuredTitleAndParas(cleaned, {
+    headingTags: ['h1', 'h2', 'h3', 'h4'],
+    paraTags: ['p', 'li'],
+    skipTags: ['figure', 'table', 'nav', 'script', 'style'],
+  }).filter((line) => (line.startsWith('## ') ? line.length > 3 : line.length >= 20));
+
+  return {
+    bookTitle,
+    sections,
+    text: trimAtBoundary(dedupeSequential(pieces).join('\n\n'), maxChars),
+  };
+}
+
+const REVERSED_AR_STOPWORDS_RE = /(?:^|\s)(?:نم|يف|ىلع|ىلإ|نأ|يتلا|يذلا)(?=\s|$)/g;
+const FORWARD_AR_STOPWORDS_RE = /(?:^|\s)(?:من|في|على|إلى|أن|هذه|التي|الذي)(?=\s|$)/g;
+const BIDI_ARTIFACTS_RE = /[\u200E\u200F\u202A-\u202E\u2066-\u2069\u00AD]/g;
+const COMBINING_MARKS_RE = /\p{M}/gu;
+const MIRRORED_BRACKETS = new Map([
+  ['(', ')'], [')', '('],
+  ['[', ']'], [']', '['],
+  ['{', '}'], ['}', '{'],
+  ['<', '>'], ['>', '<'],
+  ['«', '»'], ['»', '«'],
+]);
+
+function classifyOcrToken(tok) {
+  const stripped = String(tok || '').replace(/^[.,،؛:!?()[\]«»"'“”‘’–—-]+|[.,،؛:!?()[\]«»"'“”‘’–—-]+$/g, '');
+  if (!stripped) return { kind: 'punct', len: 0, isLatin: false };
+  const base = stripped.replace(COMBINING_MARKS_RE, '');
+  if (!base) return { kind: 'punct', len: 0, isLatin: false };
+  const letters = (base.match(/\p{L}/gu) || []).length;
+  const digits = (base.match(/\p{N}/gu) || []).length;
+  const latLetters = (base.match(/[A-Za-z]/g) || []).length;
+  const hasBadSymbol = /[\\^~|`<>={}]/.test(base);
+  if (letters === 0) {
+    if (digits > 0 && base.length <= 5 && !hasBadSymbol) {
+      return { kind: 'number', len: base.length, isLatin: false };
+    }
+    return { kind: 'noise', len: base.length, isLatin: false };
+  }
+  if (hasBadSymbol || (digits > 0 && letters > 0)) {
+    return { kind: 'noise', len: base.length, isLatin: latLetters > 0 };
+  }
+  if (base.length === 1 && letters === 1) {
+    return { kind: 'single', len: 1, isLatin: latLetters === 1 };
+  }
+  if (letters >= 2 && letters / base.length >= 0.75) {
+    return { kind: 'word', len: letters, isLatin: latLetters >= letters * 0.8 };
+  }
+  return { kind: 'noise', len: base.length, isLatin: latLetters > 0 };
+}
+
+function isShortLatinGibberish(stats) {
+  const total = stats.word + stats.single + stats.noise;
+  if (total < 5) return false;
+  if ((stats.latWord + stats.latSingle) < total * 0.6) return false;
+  return stats.maxWordLen <= 3 && (stats.shortLat + stats.noise) / total >= 0.45;
+}
+
+export function scoreOcrReadability(text) {
+  const raw = String(text || '').replace(BIDI_ARTIFACTS_RE, '').normalize('NFKC').trim();
+  if (!raw) return { score: 0, level: 'low', isReversedArabic: false };
+
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return { score: 0, level: 'low', isReversedArabic: false };
+
+  let cleanWordCount = 0;
+  let singleCharCount = 0;
+  let garbledCount = 0;
+  let latWord = 0;
+  let latSingle = 0;
+  let shortLat = 0;
+  let maxWordLen = 0;
+  for (const tok of tokens) {
+    const cls = classifyOcrToken(tok);
+    if (cls.kind === 'punct' || cls.kind === 'number') continue;
+    if (cls.kind === 'noise') {
+      garbledCount += 1;
+      continue;
+    }
+    if (cls.kind === 'single') {
+      singleCharCount += 1;
+      if (cls.isLatin) {
+        latSingle += 1;
+        shortLat += 1;
+      }
+      continue;
+    }
+    cleanWordCount += 1;
+    if (cls.len > maxWordLen) maxWordLen = cls.len;
+    if (cls.isLatin) {
+      latWord += 1;
+      if (cls.len <= 2) shortLat += 1;
+    }
+  }
+
+  const denom = Math.max(1, cleanWordCount + singleCharCount + garbledCount);
+  const cleanRatio = cleanWordCount / denom;
+  const fragmentPenalty = Math.max(0, singleCharCount / denom - 0.12) * 0.65;
+  const garblePenalty = (garbledCount / denom) * 0.55;
+  const gibberishPenalty = isShortLatinGibberish({
+    word: cleanWordCount,
+    single: singleCharCount,
+    noise: garbledCount,
+    latWord,
+    latSingle,
+    shortLat,
+    maxWordLen,
+  }) ? 0.45 : 0;
+  const score = Math.max(0, Math.min(1, cleanRatio - fragmentPenalty - garblePenalty - gibberishPenalty));
+
+  const stopwordText = raw.replace(COMBINING_MARKS_RE, '');
+  const reversedCount = (stopwordText.match(REVERSED_AR_STOPWORDS_RE) || []).length;
+  const forwardCount = (stopwordText.match(FORWARD_AR_STOPWORDS_RE) || []).length;
+  const isReversedArabic = reversedCount >= 3 && reversedCount > forwardCount * 2;
+
+  const adjustedScore = isReversedArabic ? Math.min(score, 0.35) : score;
+  const level = adjustedScore >= 0.72 ? 'high' : (adjustedScore >= 0.45 ? 'medium' : 'low');
+  return { score: adjustedScore, level, isReversedArabic };
+}
+
+function maybeReverseArabicLine(line) {
+  const norm = String(line || '').normalize('NFKC');
+  const arChars = (norm.match(/[\u0600-\u06FF]/g) || []).length;
+  const latChars = (norm.match(/[A-Za-z]/g) || []).length;
+  if (arChars < 8 || arChars < latChars * 2) return norm;
+  // Reverse by grapheme clusters (base + combining marks) and swap mirrored brackets
+  const clusters = Array.from(norm.matchAll(/.\p{M}*/gu), (m) => m[0]);
+  const reversedClusters = clusters.reverse().map((c) => (c.length === 1 ? (MIRRORED_BRACKETS.get(c) ?? c) : c));
+  // Preserve embedded Latin/digit runs in forward order (e.g. 1924, 3.14, OpenAI)
+  const reversed = reversedClusters
+    .join('')
+    .replace(/[A-Za-z0-9]+(?:[.,:/-][A-Za-z0-9]+)*/g, (run) => [...run].reverse().join(''));
+  const beforeNoMarks = norm.replace(COMBINING_MARKS_RE, '');
+  const afterNoMarks = reversed.replace(COMBINING_MARKS_RE, '');
+  const fwdBefore = (beforeNoMarks.match(FORWARD_AR_STOPWORDS_RE) || []).length;
+  const fwdAfter = (afterNoMarks.match(FORWARD_AR_STOPWORDS_RE) || []).length;
+  const revBefore = (beforeNoMarks.match(REVERSED_AR_STOPWORDS_RE) || []).length;
+  const revAfter = (afterNoMarks.match(REVERSED_AR_STOPWORDS_RE) || []).length;
+  return (fwdAfter > fwdBefore || revAfter < revBefore) ? reversed : norm;
+}
+
+function collapseOcrFragmentRuns(line) {
+  // Restrict to single-letter OCR noise runs so numeric/math runs like "1 2 3 4 5" or "a + b = c" stay intact
+  return line.replace(/(?:^|\s)(?:\p{L}\s+){4,}\p{L}(?=\s|$)/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function isReadableOcrLine(line) {
+  if (!line) return true;
+  if (/^[-_=*.~•·]{3,}$/.test(line)) return false;
+  if (/^(?:page\s+)?\d{1,5}(?:\s+of\s+\d{1,5})?$/i.test(line)) return false;
+  const base = line.replace(COMBINING_MARKS_RE, '');
+  const letters = (base.match(/\p{L}/gu) || []).length;
+  if (letters < 3) return false;
+  const nonSpace = base.replace(/\s+/g, '').length;
+  if (nonSpace > 0 && letters / nonSpace < 0.45) return false;
+
+  const rawTokens = line.split(/\s+/).filter(Boolean);
+  let word = 0;
+  let single = 0;
+  let noise = 0;
+  let latWord = 0;
+  let latSingle = 0;
+  let shortLat = 0;
+  let maxWordLen = 0;
+  for (const tok of rawTokens) {
+    const cls = classifyOcrToken(tok);
+    if (cls.kind === 'punct' || cls.kind === 'number') continue;
+    if (cls.kind === 'noise') {
+      noise += 1;
+    } else if (cls.kind === 'single') {
+      single += 1;
+      if (cls.isLatin) {
+        latSingle += 1;
+        shortLat += 1;
+      }
+    } else {
+      word += 1;
+      if (cls.len > maxWordLen) maxWordLen = cls.len;
+      if (cls.isLatin) {
+        latWord += 1;
+        if (cls.len <= 2) shortLat += 1;
+      }
+    }
+  }
+  const total = word + single + noise;
+  if (total >= 4 && (noise + single) / total >= 0.35) return false;
+  if (isShortLatinGibberish({ word, single, noise, latWord, latSingle, shortLat, maxWordLen })) return false;
+  return true;
+}
+
+const COMMERCIAL_ORDER_SIGNAL_RE = /\b(?:order\s+form|subscription\s+rates?|annual\s+subscription|i\s+enclose\s*[£$€]|postal\s+order|cheques?\s+payable\s+to|checks?\s+payable\s+to|send\s+(?:this\s+)?(?:coupon|form)\s+to|alternative\s+press\s+center|return\s+this\s+form|postage\s+included)\b/i;
+
+export function stripBoilerplateAndOrderForms(text) {
+  const raw = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!raw.trim()) return '';
+
+  const isStandaloneOrderHeader = (line) => /^\s*['‘"“]?\s*(?:order\s+form|subscription\s+form|subscription\s+rates?)\s*['’"”]?\s*$/i.test(line);
+  const isDottedTocLine = (line) => /\.{4,}\s*[\d٠-٩]+\s*$/.test(line) || /\b\d{1,3}\s+\d{2,3}[\]\)}؟?!#]{1,3}/.test(line);
+
+  const blocks = raw.split(/\n{2,}/);
+  const kept = [];
+  let inOrderFormBlock = false;
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+
+    // Standalone order-form / subscription block
+    const hasOrderHeader = lines.some(isStandaloneOrderHeader);
+    const signalMatches = block.match(new RegExp(COMMERCIAL_ORDER_SIGNAL_RE.source, 'gi')) || [];
+    const distinctSignals = new Set(signalMatches.map((m) => m.toLowerCase().replace(/\s+/g, ' '))).size;
+    if (hasOrderHeader || distinctSignals >= 2) {
+      inOrderFormBlock = true;
+      continue;
+    }
+    if (inOrderFormBlock && (distinctSignals >= 1 || /\b(?:baltimore|london|p\.?o\.?\s*box|zip\s*code|postcode|subscriptions?)\b/i.test(block))) {
+      continue;
+    }
+    inOrderFormBlock = false;
+
+    const cleanedLines = lines.filter((line) => {
+      if (isDottedTocLine(line)) return false;
+      // Drop lines packed with garbled OCR brackets/digits/punctuation (e.g. "87 053]6؟", "1ططمخلطء")
+      const nonSpace = line.replace(/\s+/g, '');
+      if (nonSpace.length >= 6) {
+        const letters = (nonSpace.match(/\p{L}/gu) || []).length;
+        const weirdPunct = (nonSpace.match(/[\[\]{}|\\^~<>`»«؟©]/g) || []).length;
+        if (weirdPunct >= 2 && letters / nonSpace.length < 0.65) return false;
+      }
+      return true;
+    });
+    if (cleanedLines.length) kept.push(cleanedLines.join('\n'));
+  }
+  return kept.join('\n\n').trim();
+}
+
+function cleanOcrPageParagraphs(pageRaw) {
+  const preCleaned = stripBoilerplateAndOrderForms(pageRaw);
+  const normalized = String(preCleaned || '')
+    .replace(/^\uFEFF/, '')
+    .replace(BIDI_ARTIFACTS_RE, '')
+    .normalize('NFKC')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+  if (!normalized.trim()) return [];
+
+  let lines = normalized
+    .split('\n')
+    .map((line) => collapseOcrFragmentRuns(line.replace(/[ \t]+/g, ' ').trim()))
+    .filter(isReadableOcrLine);
+
+  const rawReadability = scoreOcrReadability(lines.join('\n'));
+  if (rawReadability.isReversedArabic) {
+    lines = lines.map((line) => (line ? maybeReverseArabicLine(line) : line));
+  }
+
+  const paragraphs = [];
+  let buf = [];
+  const flush = () => {
+    if (!buf.length) return;
+    const joined = buf.join(' ').replace(/\s+/g, ' ').trim();
+    buf = [];
+    if (joined.length >= 10) paragraphs.push(joined);
+  };
+  for (const line of lines) {
+    if (!line) flush();
+    else {
+      buf.push(line);
+      if (buf.join(' ').length > 900) flush();
+    }
+  }
+  flush();
+  return dedupeSequential(paragraphs);
+}
+
+export function extractInternetArchiveOcrWithPage(rawText, { query = '', maxChars = DEFAULT_MAX_CHARS } = {}) {
+  const raw = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!raw.trim()) return { text: '', matchedPage: null };
+
+  const hasFormFeeds = raw.includes('\f');
+  const rawPages = hasFormFeeds ? raw.split('\f') : [raw];
+  const entries = [];
+  let prevPara = '';
+  for (let leaf = 0; leaf < rawPages.length; leaf++) {
+    const paras = cleanOcrPageParagraphs(rawPages[leaf]);
+    for (const para of paras) {
+      if (para === prevPara) continue;
+      prevPara = para;
+      entries.push({ text: para, leafPage: hasFormFeeds ? leaf : null });
+    }
+  }
+  if (!entries.length) return { text: '', matchedPage: null };
+
+  const terms = extractQueryTerms(query);
+  const scoredEntries = entries.map((e, idx) => {
+    const lower = e.text.toLowerCase();
+    let termScore = 0;
+    for (const term of terms) {
+      if (lower.includes(term)) {
+        const occurrences = lower.split(term).length - 1;
+        termScore += Math.min(occurrences, 4) * 2;
+      }
+    }
+    const readability = scoreOcrReadability(e.text);
+    const qualityBonus = readability.level === 'high' ? 3 : (readability.level === 'medium' ? 0 : -6);
+    return { idx, entry: e, termScore, quality: readability.score, score: termScore + qualityBonus, len: e.text.length };
+  });
+
+  const hasTermMatch = terms.length > 0 && scoredEntries.some((s) => s.termScore > 0 && s.quality >= 0.35);
+  if (hasTermMatch) {
+    const ranked = [...scoredEntries]
+      .filter((s) => s.quality >= 0.35)
+      .sort((a, b) => (b.termScore - a.termScore) || (b.quality - a.quality) || (a.idx - b.idx));
+    const best = ranked[0];
+    const selectedIdxs = new Set([best.idx]);
+    let used = Math.min(best.len, maxChars);
+    for (const cand of ranked.slice(1)) {
+      if (used >= maxChars - 40) break;
+      if (cand.quality < 0.45 && cand.termScore === 0) continue;
+      if (cand.len + 12 <= maxChars - used) {
+        selectedIdxs.add(cand.idx);
+        used += cand.len + 12;
+      }
+    }
+    const ordered = [...selectedIdxs].sort((a, b) => a - b);
+    const firstIsCover = ordered[0] !== best.idx && (
+      scoredEntries[ordered[0]].termScore === 0 || scoredEntries[ordered[0]].quality < 0.72
+    );
+    const finalOrder = firstIsCover
+      ? [best.idx, ...ordered.filter((i) => i !== best.idx)]
+      : ordered;
+    const selectedText = trimAtBoundary(finalOrder.map((i) => entries[i].text).join('\n\n'), maxChars);
+    return {
+      text: selectedText,
+      matchedPage: hasFormFeeds && Number.isInteger(best.entry.leafPage) ? best.entry.leafPage : null,
+    };
+  }
+
+  const startIdx = scoredEntries.findIndex((s) => s.len >= 120 && s.quality >= 0.72);
+  const effectiveStart = startIdx >= 0 ? startIdx : 0;
+  const selectedText = trimAtBoundary(entries.slice(effectiveStart).map((e) => e.text).join('\n\n'), maxChars);
+  const firstLeaf = entries[effectiveStart]?.leafPage;
+  return {
+    text: selectedText,
+    matchedPage: hasFormFeeds && Number.isInteger(firstLeaf) ? firstLeaf : null,
+  };
+}
+
+export function cleanInternetArchiveOcrText(rawText, { query = '', maxChars = DEFAULT_MAX_CHARS } = {}) {
+  return extractInternetArchiveOcrWithPage(rawText, { query, maxChars }).text;
+}
+
 const HIGH_SIGNAL_HEADING_RE = /\b(?:abstract|summary|method|methodology|materials|results?|findings?|discussion|conclusions?|dosage|administration|contraindications?|warnings?|boxed\s+warning|adverse|interactions?|clinical\s+pharmacology|specific\s+populations|key\s+findings?|recommendations?|limitations?)\b|النتائج|الخلاصة|الخاتمة|المنهجية|التوصيات|المناقشة/i;
 
 const EXCERPT_STOPWORDS = new Set([
@@ -472,14 +1094,66 @@ function splitIntoSections(text) {
   return sections;
 }
 
-export function selectRelevantExcerpt(fullText, query = '', maxChars = 6_000) {
+export function selectRelevantExcerpt(fullText, query = '', maxChars = 6_000, { skipCoverOpening = false } = {}) {
   const text = String(fullText || '').trim();
-  if (text.length <= maxChars) return text;
+  if (text.length <= maxChars && !skipCoverOpening) return text;
 
   const sections = splitIntoSections(text);
   if (sections.length <= 1) return trimAtBoundary(text, maxChars);
 
   const terms = extractQueryTerms(query);
+
+  if (skipCoverOpening) {
+    const scoredAll = sections.map((sec, idx) => {
+      const lower = sec.content.toLowerCase();
+      const headingLower = sec.heading.toLowerCase();
+      let termScore = 0;
+      if (HIGH_SIGNAL_HEADING_RE.test(headingLower)) termScore += 6;
+      for (const term of terms) {
+        if (headingLower.includes(term)) termScore += 4;
+        if (lower.includes(term)) {
+          const occurrences = lower.split(term).length - 1;
+          termScore += Math.min(occurrences, 4) * 2;
+        }
+      }
+      const readability = scoreOcrReadability(sec.content);
+      const qualityBonus = readability.level === 'high' ? 3 : (readability.level === 'medium' ? 0 : -6);
+      return { idx, termScore, quality: readability.score, score: termScore + qualityBonus, len: sec.content.length };
+    });
+
+    const hasTermMatch = terms.length > 0 && scoredAll.some((s) => s.termScore > 0);
+    if (hasTermMatch) {
+      const picked = [...scoredAll]
+        .sort((a, b) => (b.score - a.score) || (b.quality - a.quality) || (a.idx - b.idx));
+      const selected = new Set();
+      let used = 0;
+      for (const cand of picked) {
+        if (used >= maxChars - 40) break;
+        if (cand.score <= -5 && selected.size > 0) continue;
+        if (selected.size === 0 || cand.len + 12 <= maxChars - used) {
+          selected.add(cand.idx);
+          used += Math.min(cand.len, maxChars) + 12;
+        }
+      }
+      const ordered = [...selected].sort((a, b) => a - b);
+      // Put the single highest-scoring matched section first if earlier sections are low-quality cover noise
+      const bestIdx = picked[0].idx;
+      const reordered = (bestIdx !== ordered[0] && scoredAll[ordered[0]].quality < 0.72)
+        ? [bestIdx, ...ordered.filter((i) => i !== bestIdx)]
+        : ordered;
+      const parts = reordered.map((idx) => sections[idx].content);
+      return trimAtBoundary(parts.join('\n\n'), maxChars);
+    }
+
+    // No query terms matched: skip short or low-readability front-matter / cover sections
+    const startIdx = scoredAll.findIndex((s) => s.len >= 160 && s.quality >= 0.72);
+    if (startIdx > 0) {
+      const sliced = sections.slice(startIdx).map((s) => s.content).join('\n\n');
+      return trimAtBoundary(sliced, maxChars);
+    }
+    return trimAtBoundary(text, maxChars);
+  }
+
   const openingBudget = Math.min(1_200, Math.floor(maxChars * 0.28));
   const selected = new Set();
   let usedChars = 0;
@@ -557,7 +1231,34 @@ export function isAllowedOpenAlexContentUrl(urlStr) {
   if (!candidate) return false;
   const override = (process.env.OPENALEX_CONTENT_URL || '').trim().replace(/\/$/, '');
   if (override && candidate.startsWith(`${override}/`)) return true;
-  return /^https:\/\/content\.openalex\.org\/[^\s<>"]+$/.test(candidate);
+  try {
+    const u = new URL(candidate);
+    if (u.protocol !== 'https:' || u.username || u.password) return false;
+    const h = u.hostname.toLowerCase();
+    return h === 'content.openalex.org'
+      || /^[a-z0-9-]+\.r2\.cloudflarestorage\.com$/.test(h)
+      || /^[a-z0-9-]+\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(h)
+      || h === 's3.amazonaws.com'
+      || h === 'storage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedNcbiEutilsUrl(urlStr) {
+  const candidate = String(urlStr || '').trim();
+  if (!candidate) return false;
+  const override = (process.env.NCBI_EUTILS_API_URL || '').trim().replace(/\/$/, '');
+  if (override && candidate.startsWith(`${override}/`)) return true;
+  try {
+    const u = new URL(candidate);
+    return u.protocol === 'https:'
+      && !u.username
+      && !u.password
+      && u.hostname.toLowerCase() === 'eutils.ncbi.nlm.nih.gov';
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchPmcJatsByPmcid(pmcid, { cache, signal } = {}) {
@@ -576,11 +1277,12 @@ export async function fetchPmcJatsByPmcid(pmcid, { cache, signal } = {}) {
     minIntervalMs: apiKey ? 110 : 350,
     asRecord: true,
     signal,
-    fetcher: async () => {
-      const { text: xml } = await fetchTextSafe(
+    fetcher: async (upstreamSignal) => {
+      const { text: xml } = await fetchTextWithAllowedHosts(
         `${base}/efetch.fcgi?db=pmc&id=${encodeURIComponent(cleanPmcid)}&retmode=xml${keyParam}`,
+        isAllowedNcbiEutilsUrl,
         {},
-        { label: 'NCBI PMC', secretToRedact: apiKey, signal, timeoutMs: 14_000, maxBytes: 1_800_000 }
+        { label: 'NCBI PMC', secretToRedact: apiKey, signal: upstreamSignal || signal, timeoutMs: 14_000, maxBytes: 1_800_000 }
       );
       const parsed = extractJatsFullText(xml, { maxChars: DEFAULT_MAX_CHARS });
       if (!parsed.text || parsed.text.length < 150) {
@@ -680,6 +1382,7 @@ export async function resolveFullTextByDoi(rawDoi, { cache, signal } = {}) {
       }
     } catch (err) {
       if (signal?.aborted) throw err;
+      if (err?.code === 'DISALLOWED_REDIRECT' || err?.code === 'DISALLOWED_HOST') throw err;
       // Continue to CORE fallback
     }
   }
@@ -698,8 +1401,9 @@ export async function resolveFullTextByDoi(rawDoi, { cache, signal } = {}) {
         asRecord: true,
         signal,
         fetcher: async () => {
+          const escapedDoi = doi.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
           const params = new URLSearchParams({
-            q: `doi:"${doi}"`,
+            q: `doi:"${escapedDoi}"`,
             limit: '1',
           });
           const { data } = await fetchJsonSafe(

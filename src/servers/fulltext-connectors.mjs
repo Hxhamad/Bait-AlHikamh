@@ -1,5 +1,5 @@
 import { resolveConnectorBaseUrl } from '../core/config.mjs';
-import { buildCitationMarkdown } from '../core/citations.mjs';
+import { buildCitationMarkdown, trimLabelAtBoundary } from '../core/citations.mjs';
 import {
   decodeHtmlEntities,
   detectTextLanguage,
@@ -7,7 +7,7 @@ import {
   fetchTextWithAllowedHosts,
   stripHtmlAndXml,
 } from '../core/http-utils.mjs';
-import { DOI_RE, formatAuthors, makeEvidenceItem, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
+import { DOI_RE, formatAuthors, makeEvidenceItem, mapIso639Lang, normalizeDoi, resolveSortAndYearFrom, withConnectorResilience } from './connector-kit.mjs';
 import {
   CORE_UNAVAILABLE_RE,
   extractGrobidTeiFullText,
@@ -20,6 +20,18 @@ import {
 
 const OPENALEX_URL_RE = /^https:\/\/openalex\.org\/W\d+$/;
 const CORE_URL_RE = /^https:\/\/core\.ac\.uk\/(?:works|outputs)\/\d+$/;
+
+function classifyOpenAlexSourceTier(w) {
+  const workType = String(w?.type || '').trim().toLowerCase();
+  if (workType === 'dissertation') return 'thesis';
+  if (workType === 'preprint') return 'preprint';
+  if (workType === 'paratext' || workType === 'erratum') return 'unvetted_upload';
+  const sourceType = String(w?.primary_location?.source?.type || '').trim().toLowerCase();
+  if (['article', 'review', 'book-chapter'].includes(workType) && sourceType === 'journal') {
+    return 'peer_reviewed';
+  }
+  return 'academic_repository';
+}
 
 export const openalexConnector = {
   id: 'openalex',
@@ -35,30 +47,58 @@ export const openalexConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ OpenAlex: فهرس علمي شامل مع نص كامل TEI XML للأعمال المفتوحة؛ استخدم مصطلحات علمية إنجليزية دقيقة وافتح النتائج ذات has_content عبر academic_open.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, sort, yearFrom, filters = {}, signal, cache }) {
     const apiKey = (process.env.OPENALEX_API_KEY || '').trim();
     if (!apiKey) {
       throw Object.assign(new Error('يتطلب OpenAlex مفتاح OPENALEX_API_KEY المجاني.'), { status: 400 });
     }
     const base = resolveConnectorBaseUrl('OPENALEX_API_URL', 'https://api.openalex.org');
+    const { effectiveSort, effectiveYearFrom } = resolveSortAndYearFrom({ sort, yearFrom, filters });
     const cleanQuery = String(query || '').trim();
     const perPage = String(Math.min(Math.max(Number(limit) || 5, 1), 8));
+    const typeFilter = String(filters?.openalexTypes || '').trim();
+    const filterParts = [typeFilter ? `has_content.grobid_xml:true,type:${typeFilter}` : 'has_content.grobid_xml:true'];
+    const fallbackFilterParts = [];
+    if (effectiveYearFrom) {
+      filterParts.push(`from_publication_date:${effectiveYearFrom}-01-01`);
+      fallbackFilterParts.push(`from_publication_date:${effectiveYearFrom}-01-01`);
+    }
+    if (filters?.author) {
+      const authorFilter = `raw_author_name.search:${String(filters.author).replace(/[,]/g, ' ').trim()}`;
+      filterParts.push(authorFilter);
+      fallbackFilterParts.push(authorFilter);
+    }
+    if (filters?.work) {
+      const workFilter = `title.search:${String(filters.work).replace(/[,]/g, ' ').trim()}`;
+      filterParts.push(workFilter);
+      fallbackFilterParts.push(workFilter);
+    }
+    const primaryFilter = filterParts.join(',');
+    const selectFields = 'id,doi,type,title,display_name,publication_year,language,authorships,primary_location,open_access,abstract_inverted_index,cited_by_count,has_content,content_urls';
     const params = new URLSearchParams({
       search: cleanQuery,
       'per-page': perPage,
-      filter: 'has_content.grobid_xml:true',
-      select: 'id,doi,title,display_name,publication_year,language,authorships,primary_location,open_access,abstract_inverted_index,cited_by_count,has_content,content_urls',
+      filter: primaryFilter,
+      select: selectFields,
     });
     const fallbackParams = new URLSearchParams({
       search: cleanQuery,
       'per-page': perPage,
-      select: 'id,doi,title,display_name,publication_year,language,authorships,primary_location,open_access,abstract_inverted_index,cited_by_count,has_content,content_urls',
+      ...(fallbackFilterParts.length ? { filter: fallbackFilterParts.join(',') } : {}),
+      select: selectFields,
     });
+    if (effectiveSort === 'recent') {
+      params.set('sort', 'publication_year:desc');
+      fallbackParams.set('sort', 'publication_year:desc');
+    } else if (effectiveSort === 'cited') {
+      params.set('sort', 'cited_by_count:desc');
+      fallbackParams.set('sort', 'cited_by_count:desc');
+    }
     const authHeaders = { Authorization: `Bearer ${apiKey}` };
     return withConnectorResilience({
       id: 'openalex',
       cache,
-      cacheKey: `openalex:s:${cleanQuery}:${perPage}`,
+      cacheKey: `openalex:s:${cleanQuery}:${perPage}:${typeFilter}:${effectiveSort}:${effectiveYearFrom || ''}:${filters?.author || ''}:${filters?.work || ''}`,
       ttlMs: 5 * 60_000,
       signal,
       fetcher: async () => {
@@ -85,7 +125,7 @@ export const openalexConnector = {
           const doi = normalizeDoi(w.doi);
           const url = doi ? `https://doi.org/${doi}` : (/^W\d+$/.test(oaId) ? `https://openalex.org/${oaId}` : null);
           const year = String(w.publication_year || '');
-          const lang = w.language === 'ar' ? 'ar' : detectTextLanguage(`${title} ${abstract}`, 'en');
+          const lang = mapIso639Lang(w.language) || detectTextLanguage(`${title} ${abstract}`, 'en');
           const hasGrobidXml = Boolean(w.has_content?.grobid_xml && w.content_urls?.grobid_xml);
           return makeEvidenceItem({
             id: `openalex:${oaId}`,
@@ -101,13 +141,15 @@ export const openalexConnector = {
             openAccess: Boolean(w.open_access?.is_oa || hasGrobidXml),
             canOpenFull: Boolean(hasGrobidXml || /^W\d+$/.test(oaId)),
             contentDepth: 'abstract_only',
+            sourceTier: classifyOpenAlexSourceTier(w),
             identifiers: {
               openalexId: oaId,
               doi,
               hasGrobidXml,
+              ...(w.type ? { workType: String(w.type) } : {}),
               ...(w.cited_by_count !== undefined ? { citedByCount: w.cited_by_count } : {}),
             },
-            citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [OPENALEX_URL_RE, DOI_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [OPENALEX_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: Number(data?.meta?.count || items.length) };
@@ -148,7 +190,7 @@ export const openalexConnector = {
         const year = String(w?.publication_year || '');
         const author = formatAuthors((w?.authorships || []).map((a) => a.author?.display_name), 8);
         const venue = stripHtmlAndXml(w?.primary_location?.source?.display_name || '');
-        const lang = w?.language === 'ar' ? 'ar' : detectTextLanguage(`${title} ${abstract}`, 'en');
+        const lang = mapIso639Lang(w?.language) || detectTextLanguage(`${title} ${abstract}`, 'en');
 
         let fullText = '';
         let fullTextSource = '';
@@ -168,6 +210,7 @@ export const openalexConnector = {
             }
           } catch (err) {
             if (signal?.aborted) throw err;
+            if (err?.code === 'DISALLOWED_REDIRECT' || err?.code === 'DISALLOWED_HOST') throw err;
           }
         }
 
@@ -220,7 +263,7 @@ export const openalexConnector = {
           ...(hasFull ? { fullTextSource } : {}),
           footnotes: notes,
           metadata: { openalexId: oaId, doi, citedByCount: w?.cited_by_count },
-          citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [OPENALEX_URL_RE, DOI_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [OPENALEX_URL_RE, DOI_RE]),
         };
       },
     });
@@ -241,22 +284,34 @@ export const coreConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ CORE: يجمع النصوص الكاملة من المستودعات الجامعية العالمية؛ استخدم academic_open لجلب النص الكامل للأوراق المناسبة.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, sort, yearFrom, filters = {}, signal, cache }) {
     const apiKey = (process.env.CORE_API_KEY || '').trim();
     if (!apiKey) {
       throw Object.assign(new Error('يتطلب CORE مفتاح CORE_API_KEY المجاني.'), { status: 400 });
     }
     const base = resolveConnectorBaseUrl('CORE_API_URL', 'https://api.core.ac.uk/v3');
+    const { effectiveSort, effectiveYearFrom } = resolveSortAndYearFrom({ sort, yearFrom, filters });
     const cleanQuery = String(query || '').trim();
     const maxRows = String(Math.min(Math.max(Number(limit) || 5, 1), 8));
+    const qParts = [cleanQuery];
+    if (effectiveYearFrom) qParts.push(`yearPublished>=${effectiveYearFrom}`);
+    if (filters?.author) qParts.push(`authors:"${String(filters.author).replace(/["\\]/g, '').trim()}"`);
+    if (filters?.work) qParts.push(`title:"${String(filters.work).replace(/["\\]/g, '').trim()}"`);
+    const qStr = qParts.filter(Boolean).join(' AND ');
     const params = new URLSearchParams({
-      q: cleanQuery,
+      format: 'json',
+      q: qStr,
       limit: maxRows,
     });
+    if (effectiveSort === 'recent') {
+      params.set('sort', 'yearPublished:desc');
+    } else if (effectiveSort === 'cited') {
+      params.set('sort', 'citationCount:desc');
+    }
     return withConnectorResilience({
       id: 'core',
       cache,
-      cacheKey: `core:s:${cleanQuery}:${maxRows}`,
+      cacheKey: `core:s:${qStr}:${maxRows}:${effectiveSort}`,
       ttlMs: 10 * 60_000,
       minIntervalMs: 250,
       signal,
@@ -299,7 +354,7 @@ export const coreConnector = {
             canOpenFull: Boolean(/^\d+$/.test(workId)),
             contentDepth: 'abstract_only',
             identifiers: { coreId: workId, doi, hasCachedFullText: hasUsableFt },
-            citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [CORE_URL_RE, DOI_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [CORE_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: Number(data?.totalHits || items.length) };
@@ -331,6 +386,7 @@ export const coreConnector = {
           { headers: { Authorization: `Bearer ${apiKey}` } },
           { label: 'CORE', secretToRedact: apiKey, signal, timeoutMs: 14_000 }
         ).catch((err) => {
+          if (signal?.aborted) throw err;
           if (cachedFt) return { data: { id: workId } };
           throw err;
         });
@@ -367,7 +423,7 @@ export const coreConnector = {
             ? 'نص كامل مفتوح الوصول مسترجع من مستودع CORE.'
             : 'ملخص فقط — لم تُتح واجهة CORE النص الكامل لهذا العمل.',
           metadata: { coreId: workId, doi },
-          citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [CORE_URL_RE, DOI_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [CORE_URL_RE, DOI_RE]),
         };
       },
     });

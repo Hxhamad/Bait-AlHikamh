@@ -53,3 +53,47 @@ export function getSmallTalkReply(rawQuestion) {
 export function hasArabicScript(str) {
   return /[\u0600-\u06FF]/.test(String(str || ''));
 }
+
+const FOREIGN_SCRIPT_BLEED_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]+/g;
+
+// Detects and strips accidental CJK/Han/Kana/Hangul token bleed inside Arabic prose
+// while exempting Markdown link destinations and explicit quoted non-Arabic titles.
+export function detectAndSanitizeScriptBleed(text, { targetLang = 'ar' } = {}) {
+  const input = String(text || '');
+  if (!input || targetLang !== 'ar') {
+    return { text: input, hadBleed: false, removedCount: 0, scripts: [] };
+  }
+  const protectedTokens = [];
+  const protect = (match) => {
+    const idx = protectedTokens.push(match) - 1;
+    return `\u0000PROT_${idx}\u0000`;
+  };
+  // Protect Markdown link URLs and explicit quoted titles containing non-Arabic scripts
+  let working = input
+    .replace(/\]\(([^)\s]+)\)/g, (m) => protect(m))
+    .replace(/«([^»\n]{2,140})»/g, (m) => (FOREIGN_SCRIPT_BLEED_RE.test(m) && !hasArabicScript(m) ? protect(m) : m));
+
+  const scripts = new Set();
+  let removedCount = 0;
+  FOREIGN_SCRIPT_BLEED_RE.lastIndex = 0;
+  working = working.replace(FOREIGN_SCRIPT_BLEED_RE, (hit) => {
+    removedCount += hit.length;
+    if (/[\u3040-\u30FF]/.test(hit)) scripts.add('kana');
+    else if (/[\uAC00-\uD7AF]/.test(hit)) scripts.add('hangul');
+    else scripts.add('cjk');
+    return '';
+  });
+
+  // Restore protected segments
+  working = working.replace(/\u0000PROT_(\d+)\u0000/g, (_m, i) => protectedTokens[Number(i)] || '');
+  if (removedCount > 0) {
+    // Collapse accidental double spaces left by stripped inline bleed (preserving newlines)
+    working = working.replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,،؛:!?])/g, '$1');
+  }
+  return {
+    text: working,
+    hadBleed: removedCount > 0,
+    removedCount,
+    scripts: [...scripts],
+  };
+}

@@ -1,14 +1,16 @@
 import { resolveConnectorBaseUrl } from '../core/config.mjs';
-import { buildCitationMarkdown, encodeUrlParens } from '../core/citations.mjs';
+import { buildCitationMarkdown, encodeUrlParens, trimLabelAtBoundary } from '../core/citations.mjs';
 import { detectTextLanguage, fetchJsonSafe, stripHtmlAndXml } from '../core/http-utils.mjs';
-import { DOI_RE, formatAuthors, makeEvidenceItem, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
-import { resolveFullTextByDoi } from './fulltext-kit.mjs';
+import { DOI_RE, formatAuthors, makeEvidenceItem, mapIso639Lang, normalizeDoi, resolveSortAndYearFrom, withConnectorResilience } from './connector-kit.mjs';
+import { extractWikimediaParsedHtmlText, resolveFullTextByDoi } from './fulltext-kit.mjs';
 
 const DOAJ_URL_RE = /^https:\/\/doaj\.org\/article\/[A-Za-z0-9_-]+$/;
 const OPENAIRE_URL_RE = /^https:\/\/explore\.openaire\.eu\/search\/result\?pid=(?:[A-Za-z0-9._:/-]|%[0-9A-Fa-f]{2})+$/;
 const HAL_URL_RE = /^https:\/\/(?:hal\.science|hal\.archives-ouvertes\.fr)\/[A-Za-z0-9._-]+(?:v\d+)?$/;
 const WIKIPEDIA_URL_RE = /^https:\/\/(?:ar|en)\.wikipedia\.org\/wiki\/[^\s<>"]+$/;
 const WIKISOURCE_AR_URL_RE = /^https:\/\/ar\.wikisource\.org\/wiki\/[^\s<>"]+$/;
+const WIKISOURCE_EN_URL_RE = /^https:\/\/en\.wikisource\.org\/wiki\/[^\s<>"]+$/;
+const WIKIBOOKS_URL_RE = /^https:\/\/(?:ar|en)\.wikibooks\.org\/wiki\/[^\s<>"]+$/;
 
 function depthFootnote(resolved, fallbackNote) {
   if (resolved?.found) {
@@ -18,6 +20,67 @@ function depthFootnote(resolved, fallbackNote) {
     return 'نص كامل مفتوح الوصول مسترجع عبر معرّف DOI.';
   }
   return fallbackNote;
+}
+
+function sanitizeDoajQuery(raw) {
+  let s = String(raw || '');
+  const phrases = [];
+  s = s.replace(/"([^"]{2,80})"/g, (_m, inner) => {
+    const cleanInner = inner.replace(/[()[\]{}^~*?:\\/+!]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleanInner) return ' ';
+    const idx = phrases.push(`"${cleanInner}"`) - 1;
+    return ` __DOAJ_PH_${idx}__ `;
+  });
+  s = s
+    .replace(/[()[\]{}"'^~*?:\\/+!]/g, ' ')
+    .replace(/\b(?:AND|OR|NOT)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return s.replace(/__DOAJ_PH_(\d+)__/g, (_m, idx) => phrases[Number(idx)] || '').replace(/\s+/g, ' ').trim();
+}
+
+function escapeLuceneQuoted(val) {
+  return String(val || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function isMatchingHost(urlStr, expectedBaseUrl) {
+  try {
+    const candidate = new URL(urlStr);
+    const expected = new URL(expectedBaseUrl);
+    return candidate.protocol === 'https:'
+      && !candidate.username
+      && !candidate.password
+      && candidate.hostname.toLowerCase() === expected.hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function classifyOpenAireSourceTier(r) {
+  const tokens = [
+    r?.subType,
+    r?.resourceType?.name,
+    r?.resourceType?.label,
+    r?.type,
+    ...(Array.isArray(r?.types) ? r.types : []),
+    ...(Array.isArray(r?.instances) ? r.instances.map((i) => i?.type) : []),
+  ].filter(Boolean).map((v) => String(v).toLowerCase()).join(' | ');
+  if (/doctoral thesis|master thesis|bachelor thesis|dissertation|\bthesis\b|thèse/.test(tokens)) return 'thesis';
+  if (/pre[- ]?print/.test(tokens)) return 'preprint';
+  if (/conference\s*(?:object|abstract|paper|proceeding)|meeting abstract/.test(tokens)) return 'conference_abstract';
+  if (/erratum|retract/.test(tokens)) return 'unvetted_upload';
+  if (/\barticle\b/.test(tokens) && r?.container?.name) return 'peer_reviewed';
+  return 'academic_repository';
+}
+
+function classifyHalSourceTier(d) {
+  const dt = String(d?.docType_s || '').trim().toUpperCase();
+  if (dt === 'THESE' || dt === 'HDR' || dt === 'MEM' || /THESIS|DISSERTATION|THÈSE/i.test(dt)) return 'thesis';
+  if (dt === 'UNDEFINED' || dt === 'PREPRINT' || /PRE[- ]?PRINT|WORKING/i.test(dt)) return 'preprint';
+  if (dt === 'COMM' || /CONFERENCE|ABSTRACT|CONGRESS/i.test(dt)) return 'conference_abstract';
+  if (dt === 'ERRATUM' || /RETRACT/i.test(dt)) return 'unvetted_upload';
+  if (dt === 'ART' || dt === 'JOURNAL_ARTICLE') return 'peer_reviewed';
+  return 'academic_repository';
 }
 
 export const doajConnector = {
@@ -34,18 +97,22 @@ export const doajConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ DOAJ: يقبل الاستعلامات العربية والإنجليزية معًا، ويغطي مجلات محكّمة مفتوحة الوصول. استخدم academic_open عند توفر DOI لمحاولة جلب النص الكامل.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, sort, yearFrom, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('DOAJ_API_URL', 'https://doaj.org/api');
-    const q = String(query || '').trim();
+    const { effectiveSort, effectiveYearFrom } = resolveSortAndYearFrom({ sort, yearFrom, filters });
+    const q = sanitizeDoajQuery(query);
+    if (!q) return { items: [], totalHits: 0, cached: false, latencyMs: 0 };
+    const effectiveQuery = effectiveYearFrom ? `(${q}) AND bibjson.year:[${effectiveYearFrom} TO *]` : q;
     const pageSize = Math.min(Math.max(limit, 1), 8);
+    const sortParam = effectiveSort === 'recent' ? '&sort=bibjson.year:desc' : '';
     return withConnectorResilience({
       id: 'doaj',
       cache,
-      cacheKey: `doaj:s:${q}:${pageSize}`,
+      cacheKey: `doaj:s:${effectiveQuery}:${pageSize}:${effectiveSort}`,
       ttlMs: 5 * 60_000,
       signal,
       fetcher: async () => {
-        const { data } = await fetchJsonSafe(`${base}/search/articles/${encodeURIComponent(q)}?pageSize=${pageSize}`, {}, { label: 'DOAJ', signal });
+        const { data } = await fetchJsonSafe(`${base}/search/articles/${encodeURIComponent(effectiveQuery)}?pageSize=${pageSize}${sortParam}`, {}, { label: 'DOAJ', signal });
         const rawItems = Array.isArray(data?.results) ? data.results : [];
         const items = rawItems.map((row) => {
           const bj = row.bibjson || {};
@@ -56,8 +123,7 @@ export const doajConnector = {
           const url = doi ? `https://doi.org/${doi}` : (row.id ? `https://doaj.org/article/${row.id}` : null);
           const year = String(bj.year || '');
           const venue = stripHtmlAndXml(bj.journal?.title || '');
-          const journalLang = Array.isArray(bj.journal?.language) ? String(bj.journal.language[0] || '').toLowerCase() : '';
-          const lang = journalLang === 'ar' ? 'ar' : detectTextLanguage(`${title} ${abstract}`, 'en');
+          const lang = mapIso639Lang(bj.journal?.language) || detectTextLanguage(`${title} ${abstract}`, 'en');
           const text = abstract || `${title}${venue ? ` — ${venue}` : ''}.`;
           return makeEvidenceItem({
             id: `doaj:${row.id || doi}`,
@@ -74,7 +140,7 @@ export const doajConnector = {
             canOpenFull: Boolean(doi),
             contentDepth: 'abstract_only',
             identifiers: { doi, doajId: row.id || '' },
-            citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [DOAJ_URL_RE, DOI_RE]),
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [DOAJ_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: Number(data?.total || items.length) };
@@ -118,8 +184,7 @@ export const doajConnector = {
           author = formatAuthors((bj.author || []).map((a) => a.name), 8);
           year = String(bj.year || '');
           venue = stripHtmlAndXml(bj.journal?.title || 'DOAJ');
-          const journalLang = Array.isArray(bj.journal?.language) ? String(bj.journal.language[0] || '').toLowerCase() : '';
-          lang = journalLang === 'ar' ? 'ar' : detectTextLanguage(`${title} ${abstract}`, 'en');
+          lang = mapIso639Lang(bj.journal?.language) || detectTextLanguage(`${title} ${abstract}`, 'en');
         }
         const resolved = doi ? await resolveFullTextByDoi(doi, { cache, signal }) : { found: false };
         const bodyText = resolved?.found ? resolved.text : (abstract || 'ملخص غير متاح لهذا السجل في DOAJ.');
@@ -140,7 +205,7 @@ export const doajConnector = {
           ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
           footnotes: depthFootnote(resolved, 'ملخص فقط — لم يُعثر على نص كامل مفتوح قابل للتحليل عبر DOI.'),
           metadata: { doi, doajId: directDoi ? '' : cleanId },
-          citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [DOAJ_URL_RE, DOI_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [DOAJ_URL_RE, DOI_RE]),
         };
       },
     });
@@ -161,12 +226,20 @@ export const openaireConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ OpenAIRE: يدعم العربية والإنجليزية للأوراق ومجموعات البيانات. استخدم academic_open عند توفر DOI لمحاولة جلب النص الكامل.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, sort, yearFrom, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('OPENAIRE_API_URL', 'https://api.openaire.eu');
+    const { effectiveSort, effectiveYearFrom } = resolveSortAndYearFrom({ sort, yearFrom, filters });
     const params = new URLSearchParams({
       search: String(query || '').trim(),
       pageSize: String(Math.min(Math.max(limit, 1), 8)),
+      type: 'publication',
     });
+    if (effectiveYearFrom) {
+      params.set('fromPublicationDate', `${effectiveYearFrom}-01-01`);
+    }
+    if (effectiveSort === 'recent') {
+      params.set('sortBy', 'publicationdate DESC');
+    }
     return withConnectorResilience({
       id: 'openaire',
       cache,
@@ -200,8 +273,9 @@ export const openaireConnector = {
             openAccess: String(r.bestAccessRight?.label || '').toLowerCase().includes('open'),
             canOpenFull: Boolean(doi),
             contentDepth: 'abstract_only',
-            identifiers: { doi, openaireId: r.id || '' },
-            citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [OPENAIRE_URL_RE, DOI_RE]),
+            sourceTier: classifyOpenAireSourceTier(r),
+            identifiers: { doi, openaireId: r.id || '', ...(r.subType ? { subType: String(r.subType) } : {}) },
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [OPENAIRE_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: Number(data?.header?.numFound || items.length) };
@@ -224,7 +298,11 @@ export const openaireConnector = {
       signal,
       fetcher: async () => {
         const lookupParam = directDoi ? `pid=${encodeURIComponent(directDoi)}` : `id=${encodeURIComponent(cleanId)}`;
-        const { data } = await fetchJsonSafe(`${base}/graph/v2/researchProducts?${lookupParam}&pageSize=1`, {}, { label: 'OpenAIRE', signal }).catch(() => ({ data: {} }));
+        const { data } = await fetchJsonSafe(`${base}/graph/v2/researchProducts?${lookupParam}&pageSize=1`, {}, { label: 'OpenAIRE', signal }).catch((err) => {
+          if (signal?.aborted) throw err;
+          if (err?.status === 404 && directDoi) return { data: {} };
+          throw err;
+        });
         const r = Array.isArray(data?.results) ? data.results[0] : null;
         if (!r && !directDoi) {
           throw Object.assign(new Error('لم يُعثر على السجل في OpenAIRE.'), { status: 404 });
@@ -258,7 +336,7 @@ export const openaireConnector = {
           ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
           footnotes: depthFootnote(resolved, 'ملخص فقط — لم يُعثر على نص كامل مفتوح قابل للتحليل عبر DOI.'),
           metadata: { doi, openaireId: r?.id || '' },
-          citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [OPENAIRE_URL_RE, DOI_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [OPENAIRE_URL_RE, DOI_RE]),
         };
       },
     });
@@ -279,14 +357,22 @@ export const halConnector = {
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ HAL: مرّر مصطلحات إنجليزية أو فرنسية واضحة للوصول للأوراق والملخصات المفتوحة. استخدم academic_open عند توفر DOI.',
-  async search({ query, limit = 5, signal, cache }) {
+  async search({ query, limit = 5, sort, yearFrom, filters = {}, signal, cache }) {
     const base = resolveConnectorBaseUrl('HAL_API_URL', 'https://api.archives-ouvertes.fr');
+    const { effectiveSort, effectiveYearFrom } = resolveSortAndYearFrom({ sort, yearFrom, filters });
     const params = new URLSearchParams({
       q: String(query || '').trim(),
       rows: String(Math.min(Math.max(limit, 1), 8)),
       wt: 'json',
-      fl: 'docid,halId_s,title_s,authFullName_s,abstract_s,uri_s,producedDateY_i,language_s,doiId_s,journalTitle_s',
+      fq: '-docType_s:(POSTER OR SLIDE OR IMG OR VIDEO OR SOUND OR SOFTWARE)',
+      fl: 'docid,halId_s,docType_s,title_s,authFullName_s,abstract_s,uri_s,producedDateY_i,language_s,doiId_s,journalTitle_s',
     });
+    if (effectiveYearFrom) {
+      params.append('fq', `producedDateY_i:[${effectiveYearFrom} TO *]`);
+    }
+    if (effectiveSort === 'recent') {
+      params.set('sort', 'producedDateY_i desc');
+    }
     return withConnectorResilience({
       id: 'hal',
       cache,
@@ -304,7 +390,7 @@ export const halConnector = {
           const uri = String(d.uri_s || '').trim();
           const url = doi ? `https://doi.org/${doi}` : (uri.startsWith('https://') ? uri : (halId ? `https://hal.science/${halId}` : null));
           const year = String(d.producedDateY_i || '');
-          const lang = Array.isArray(d.language_s) && d.language_s[0] ? String(d.language_s[0]).slice(0, 2) : detectTextLanguage(`${title} ${abstract}`, 'en');
+          const lang = mapIso639Lang(d.language_s) || detectTextLanguage(`${title} ${abstract}`, 'en');
           const text = (abstract || `${title}${year ? ` (${year})` : ''}.`).slice(0, 1400);
           return makeEvidenceItem({
             id: `hal:${halId || d.docid}`,
@@ -320,8 +406,9 @@ export const halConnector = {
             openAccess: true,
             canOpenFull: Boolean(doi),
             contentDepth: 'abstract_only',
-            identifiers: { doi, halId },
-            citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [HAL_URL_RE, DOI_RE]),
+            sourceTier: classifyHalSourceTier(d),
+            identifiers: { doi, halId, ...(d.docType_s ? { docType: String(d.docType_s) } : {}) },
+            citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [HAL_URL_RE, DOI_RE]),
           });
         });
         return { items, totalHits: Number(data?.response?.numFound || items.length) };
@@ -346,14 +433,20 @@ export const halConnector = {
         if (!directDoi && !/^[A-Za-z0-9._-]{3,64}$/.test(cleanId)) {
           throw Object.assign(new Error('معرّف وثيقة HAL غير صالح.'), { status: 400 });
         }
-        const queryExpr = directDoi ? `doiId_s:"${directDoi}"` : `halId_s:"${cleanId}"`;
+        const queryExpr = directDoi
+          ? `doiId_s:"${escapeLuceneQuoted(directDoi)}"`
+          : `halId_s:"${escapeLuceneQuoted(cleanId)}"`;
         const params = new URLSearchParams({
           q: queryExpr,
           rows: '1',
           wt: 'json',
           fl: 'docid,halId_s,title_s,authFullName_s,abstract_s,uri_s,producedDateY_i,language_s,doiId_s,journalTitle_s',
         });
-        const { data } = await fetchJsonSafe(`${base}/search/?${params.toString()}`, {}, { label: 'HAL', signal }).catch(() => ({ data: {} }));
+        const { data } = await fetchJsonSafe(`${base}/search/?${params.toString()}`, {}, { label: 'HAL', signal }).catch((err) => {
+          if (signal?.aborted) throw err;
+          if (err?.status === 404 && directDoi) return { data: {} };
+          throw err;
+        });
         const d = Array.isArray(data?.response?.docs) ? data.response.docs[0] : null;
         if (!d && !directDoi) {
           throw Object.assign(new Error('لم يُعثر على الوثيقة في HAL.'), { status: 404 });
@@ -365,7 +458,7 @@ export const halConnector = {
         const uri = String(d?.uri_s || '').trim();
         const url = doi ? `https://doi.org/${doi}` : (uri.startsWith('https://') ? uri : (halId ? `https://hal.science/${halId}` : null));
         const year = String(d?.producedDateY_i || '');
-        const lang = Array.isArray(d?.language_s) && d.language_s[0] ? String(d.language_s[0]).slice(0, 2) : detectTextLanguage(`${title} ${abstract}`, 'en');
+        const lang = mapIso639Lang(d?.language_s) || detectTextLanguage(`${title} ${abstract}`, 'en');
         const resolved = doi ? await resolveFullTextByDoi(doi, { cache, signal }) : { found: false };
         const bodyText = resolved?.found ? resolved.text : (abstract || `${title}${year ? ` (${year})` : ''}.`);
         return {
@@ -385,31 +478,65 @@ export const halConnector = {
           ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
           footnotes: depthFootnote(resolved, 'ملخص فقط — لم يُعثر على نص كامل مفتوح قابل للتحليل عبر DOI.'),
           metadata: { doi, halId },
-          citation: buildCitationMarkdown(`${title.slice(0, 60)}${year ? ` (${year})` : ''}`, url, [HAL_URL_RE, DOI_RE]),
+          citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 76)}${year ? ` (${year})` : ''}`, url, [HAL_URL_RE, DOI_RE]),
         };
       },
     });
   },
 };
 
-function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseUrlForLang, allowedPatterns, defaultLang, guidance, supportedFilters = ['difficulty'] }) {
+function createWikimediaConnector({
+  id,
+  nameAr,
+  groupAr,
+  envUrlVar,
+  envUrlVarByLang = null,
+  defaultBaseUrlForLang,
+  hostForLang,
+  allowedPatterns,
+  languages = ['ar', 'en'],
+  defaultLang,
+  guidance,
+  supportedFilters = ['difficulty'],
+}) {
+  const resolveTargetLang = (rawLang, queryText = '') => {
+    if (languages.length === 1) return languages[0];
+    if (rawLang === 'en' && languages.includes('en')) return 'en';
+    if (rawLang === 'ar' && languages.includes('ar')) return 'ar';
+    if (queryText) {
+      const detected = detectTextLanguage(queryText, defaultLang);
+      if (languages.includes(detected)) return detected;
+    }
+    return defaultLang;
+  };
+  const resolveApiBase = (targetLang) => {
+    const langEnvVar = envUrlVarByLang?.[targetLang];
+    if (langEnvVar && (process.env[langEnvVar] || '').trim()) {
+      return resolveConnectorBaseUrl(langEnvVar, defaultBaseUrlForLang(targetLang));
+    }
+    const rawSingle = (process.env[envUrlVar] || '').trim();
+    if (rawSingle && rawSingle.includes('{lang}')) {
+      return rawSingle.replace(/\{lang\}/g, targetLang).replace(/\/$/, '');
+    }
+    return resolveConnectorBaseUrl(envUrlVar, defaultBaseUrlForLang(targetLang));
+  };
   return {
     id,
     nameAr,
     groupAr,
     transport: 'rest',
-    languages: id === 'wikisource_ar' ? ['ar'] : ['ar', 'en'],
+    languages: [...languages],
     needsKey: false,
     envKeyName: null,
     isAvailable: () => true,
-    rateLimitNote: 'مجاني بلا مفتاح (MediaWiki API)',
+    rateLimitNote: 'مجاني بلا مفتاح (MediaWiki API مع احتياط action=parse للصفحات المضمّنة)',
     allowedCitationPatterns: allowedPatterns,
     supportsOpen: true,
     supportedFilters,
     systemGuidance: guidance,
     async search({ query, limit = 5, lang = null, signal, cache }) {
-      const targetLang = id === 'wikisource_ar' ? 'ar' : (lang === 'en' ? 'en' : defaultLang);
-      const base = resolveConnectorBaseUrl(envUrlVar, defaultBaseUrlForLang(targetLang));
+      const targetLang = resolveTargetLang(lang, query);
+      const base = resolveApiBase(targetLang);
       const params = new URLSearchParams({
         action: 'query',
         list: 'search',
@@ -426,7 +553,7 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
         fetcher: async () => {
           const { data } = await fetchJsonSafe(`${base}?${params.toString()}`, {}, { label: nameAr, signal });
           const rows = Array.isArray(data?.query?.search) ? data.query.search : [];
-          const host = id === 'wikisource_ar' ? 'https://ar.wikisource.org' : `https://${targetLang}.wikipedia.org`;
+          const host = hostForLang(targetLang);
           const items = rows.map((r) => {
             const title = stripHtmlAndXml(r.title || '');
             const snippet = stripHtmlAndXml(r.snippet || '');
@@ -445,7 +572,7 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
               canOpenFull: Boolean(r.pageid),
               contentDepth: 'abstract_only',
               identifiers: { pageid: r.pageid, lang: targetLang },
-              citation: buildCitationMarkdown(title.slice(0, 60), `${host}/wiki/${encoded}`, allowedPatterns),
+              citation: buildCitationMarkdown(trimLabelAtBoundary(title, 76), `${host}/wiki/${encoded}`, allowedPatterns),
             });
           });
           return { items, totalHits: Number(data?.query?.searchinfo?.totalhits || items.length) };
@@ -454,18 +581,23 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
     },
     async open({ id: rawId, signal, cache }) {
       const parts = String(rawId || '').split(':');
-      const targetLang = id === 'wikisource_ar' ? 'ar' : (parts.length === 2 && parts[0] === 'en' ? 'en' : 'ar');
+      if (parts.length === 2 && languages.length === 1 && parts[0] !== languages[0]) {
+        throw Object.assign(new Error(`رمز اللغة «${parts[0]}» غير متوافق مع ${nameAr}.`), { status: 400 });
+      }
+      const targetLang = parts.length === 2
+        ? resolveTargetLang(parts[0])
+        : resolveTargetLang(defaultLang);
       const pageId = parts.length === 2 ? parts[1] : parts[0];
       if (!/^\d+$/.test(pageId)) {
         throw Object.assign(new Error('معرّف الصفحة غير صالح.'), { status: 400 });
       }
-      const base = resolveConnectorBaseUrl(envUrlVar, defaultBaseUrlForLang(targetLang));
+      const base = resolveApiBase(targetLang);
       const params = new URLSearchParams({
         action: 'query',
         prop: 'extracts|info',
         inprop: 'url',
         explaintext: '1',
-        exchars: '6000',
+        exchars: '10000',
         pageids: pageId,
         format: 'json',
       });
@@ -479,11 +611,44 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
         fetcher: async () => {
           const { data } = await fetchJsonSafe(`${base}?${params.toString()}`, {}, { label: nameAr, signal });
           const page = data?.query?.pages?.[pageId] || {};
-          const title = stripHtmlAndXml(page.title || pageId);
-          const text = String(page.extract || '').trim() || 'لا يتوفر نص مستخرج لهذه الصفحة.';
-          const host = id === 'wikisource_ar' ? 'https://ar.wikisource.org' : `https://${targetLang}.wikipedia.org`;
-          const encoded = encodeUrlParens(encodeURIComponent(String(page.title || '').replace(/\s+/g, '_')));
-          const url = page.fullurl?.startsWith('https://') ? encodeUrlParens(page.fullurl) : `${host}/wiki/${encoded}`;
+          let title = stripHtmlAndXml(page.title || pageId);
+          let finalText = String(page.extract || '').trim();
+          let usedParse = false;
+
+          // Transcluded Wikisource/Wikibooks chapters often return empty `extract` from TextExtracts
+          if (finalText.length < 80) {
+            try {
+              const parseParams = new URLSearchParams({
+                action: 'parse',
+                pageid: pageId,
+                prop: 'text|displaytitle',
+                format: 'json',
+              });
+              const { data: parseData } = await fetchJsonSafe(`${base}?${parseParams.toString()}`, {}, { label: nameAr, signal });
+              const rawHtml = parseData?.parse?.text?.['*'] || '';
+              const parsedText = extractWikimediaParsedHtmlText(rawHtml, { maxChars: 12_000 });
+              if (parsedText.length > finalText.length) {
+                finalText = parsedText;
+                usedParse = true;
+              }
+              const displayTitle = stripHtmlAndXml(parseData?.parse?.displaytitle || '');
+              if (displayTitle && (!title || title === pageId)) {
+                title = displayTitle;
+              }
+            } catch (err) {
+              if (signal?.aborted) throw err;
+            }
+          }
+
+          const hasFull = finalText.length >= 40;
+          const fullTextSource = usedParse
+            ? 'wikimedia_parse'
+            : (String(page.extract || '').trim() ? 'wikimedia_extract' : '');
+          const host = hostForLang(targetLang);
+          const encoded = encodeUrlParens(encodeURIComponent(String(page.title || title).replace(/\s+/g, '_')));
+          const url = page.fullurl && isMatchingHost(page.fullurl, host)
+            ? encodeUrlParens(page.fullurl)
+            : `${host}/wiki/${encoded}`;
           return {
             id: `${id}:${targetLang}:${pageId}`,
             recordId: `${targetLang}:${pageId}`,
@@ -495,12 +660,13 @@ function createWikimediaConnector({ id, nameAr, groupAr, envUrlVar, defaultBaseU
             year: '',
             venue: nameAr,
             lang: targetLang,
-            text,
-            originalText: text,
-            contentDepth: page.extract ? 'full_text' : 'abstract_only',
-            footnotes: '',
+            text: finalText || 'لا يتوفر نص مستخرج لهذه الصفحة.',
+            originalText: finalText || 'لا يتوفر نص مستخرج لهذه الصفحة.',
+            contentDepth: hasFull ? 'full_text' : 'abstract_only',
+            ...(fullTextSource ? { fullTextSource } : {}),
+            footnotes: usedParse ? 'نص كامل مستخرج عبر action=parse للصفحة المضمّنة.' : '',
             metadata: { pageid: Number(pageId), lang: targetLang },
-            citation: buildCitationMarkdown(title.slice(0, 60), url, allowedPatterns),
+            citation: buildCitationMarkdown(trimLabelAtBoundary(title, 76), url, allowedPatterns),
           };
         },
       });
@@ -513,8 +679,11 @@ export const wikipediaConnector = createWikimediaConnector({
   nameAr: 'ويكيبيديا (العربية والإنجليزية)',
   groupAr: 'العمود الفقري الأكاديمي المفتوح',
   envUrlVar: 'WIKIPEDIA_API_URL',
+  envUrlVarByLang: { ar: 'WIKIPEDIA_AR_API_URL', en: 'WIKIPEDIA_EN_API_URL' },
   defaultBaseUrlForLang: (lang) => `https://${lang}.wikipedia.org/w/api.php`,
+  hostForLang: (lang) => `https://${lang}.wikipedia.org`,
   allowedPatterns: [WIKIPEDIA_URL_RE],
+  languages: ['ar', 'en'],
   defaultLang: 'ar',
   supportedFilters: ['difficulty'],
   guidance: 'لويكيبيديا: مرجع موسوعي مساند للتأطير المبدئي فقط؛ لا تُقدّمه كبديل عن الأبحاث المحكّمة.',
@@ -526,10 +695,41 @@ export const wikisourceArConnector = createWikimediaConnector({
   groupAr: 'التراث العربي والدراسات الإسلامية',
   envUrlVar: 'WIKISOURCE_AR_API_URL',
   defaultBaseUrlForLang: () => 'https://ar.wikisource.org/w/api.php',
+  hostForLang: () => 'https://ar.wikisource.org',
   allowedPatterns: [WIKISOURCE_AR_URL_RE],
+  languages: ['ar'],
   defaultLang: 'ar',
   supportedFilters: ['difficulty', 'author', 'work'],
   guidance: 'لويكي مصدر العربي: مصدر نصوص تراثية ومخطوطات عربية مفتوحة؛ استخدم الاستعلام العربي الأصيل.',
+});
+
+export const wikisourceEnConnector = createWikimediaConnector({
+  id: 'wikisource_en',
+  nameAr: 'ويكي مصدر الإنجليزي (كتب ووثائق أصلية)',
+  groupAr: 'الكتب والمقررات المفتوحة',
+  envUrlVar: 'WIKISOURCE_EN_API_URL',
+  defaultBaseUrlForLang: () => 'https://en.wikisource.org/w/api.php',
+  hostForLang: () => 'https://en.wikisource.org',
+  allowedPatterns: [WIKISOURCE_EN_URL_RE],
+  languages: ['en'],
+  defaultLang: 'en',
+  supportedFilters: ['difficulty', 'author', 'work'],
+  guidance: 'لويكي مصدر الإنجليزي: نصوص كتب ووثائق تاريخية وعلمية أصلية مفتوحة؛ استخدم مصطلحات إنجليزية دقيقة وافتح الفصول عبر academic_open.',
+});
+
+export const wikibooksConnector = createWikimediaConnector({
+  id: 'wikibooks',
+  nameAr: 'ويكي الكتب (مقررات مفتوحة — عربي وإنجليزي)',
+  groupAr: 'الكتب والمقررات المفتوحة',
+  envUrlVar: 'WIKIBOOKS_API_URL',
+  envUrlVarByLang: { ar: 'WIKIBOOKS_AR_API_URL', en: 'WIKIBOOKS_EN_API_URL' },
+  defaultBaseUrlForLang: (lang) => `https://${lang}.wikibooks.org/w/api.php`,
+  hostForLang: (lang) => `https://${lang}.wikibooks.org`,
+  allowedPatterns: [WIKIBOOKS_URL_RE],
+  languages: ['ar', 'en'],
+  defaultLang: 'ar',
+  supportedFilters: ['difficulty', 'author', 'work'],
+  guidance: 'لويكي الكتب: مقررات وكتب تعليمية مفتوحة بالعربية والإنجليزية (مرّر lang=ar أو lang=en). تعامل معها كشروح تعليمية مساندة.',
 });
 
 export const backboneConnectors = [
@@ -538,4 +738,6 @@ export const backboneConnectors = [
   halConnector,
   wikipediaConnector,
   wikisourceArConnector,
+  wikisourceEnConnector,
+  wikibooksConnector,
 ];

@@ -8,6 +8,8 @@ import { stemConnectors } from './stem-connectors.mjs';
 import { healthConnectors } from './health-connectors.mjs';
 import { humanitiesSocialConnectors } from './humanities-social.mjs';
 import { fulltextConnectors } from './fulltext-connectors.mjs';
+import { bookConnectors } from './book-connectors.mjs';
+import { textbookConnectors } from './textbook-connectors.mjs';
 
 export { MAX_ACTIVE_SERVERS };
 
@@ -20,6 +22,8 @@ const ALL_CONNECTORS = [
   ...stemConnectors,
   ...healthConnectors,
   ...humanitiesSocialConnectors,
+  ...bookConnectors,
+  ...textbookConnectors,
   ...fulltextConnectors,
 ];
 
@@ -127,7 +131,7 @@ export async function executeConnectorSearch(serverId, { query, limit = 5, lang 
   });
 }
 
-export async function executeConnectorOpen(serverId, { id, signal } = {}) {
+export async function executeConnectorOpen(serverId, { id, query = '', signal } = {}) {
   const server = getServerById(serverId);
   if (!server) throw Object.assign(new Error(`خادم غير معروف: ${serverId}`), { status: 400 });
   if (!server.isAvailable()) {
@@ -136,5 +140,5 @@ export async function executeConnectorOpen(serverId, { id, signal } = {}) {
   if (!server.supportsOpen || typeof server.open !== 'function') {
     throw Object.assign(new Error(`الخادم «${server.nameAr}» لا يدعم فتح نص موسّع إضافي؛ استخدم رابط المصدر الأصلي.`), { status: 400 });
   }
-  return server.open({ id, signal, cache: connectorCache });
+  return server.open({ id, query, signal, cache: connectorCache });
 }
