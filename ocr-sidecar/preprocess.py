@@ -15,6 +15,7 @@ Applies:
 from __future__ import annotations
 
 import io
+import os
 import time
 import warnings
 
@@ -28,6 +29,17 @@ MAX_UPSCALE_DIM = 4000
 ALLOWED_PIL_FORMATS = {"JPEG", "PNG", "WEBP", "TIFF", "GIF", "BMP", "JPEG2000"}
 
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+
+
+def _env_int(name: str, default: int, lo: int, hi: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+    except ValueError:
+        return default
+    return max(lo, min(hi, val))
 
 
 def _has_valid_magic_bytes(raw: bytes) -> bool:
@@ -165,7 +177,7 @@ def binarize_for_tesseract(gray: np.ndarray) -> np.ndarray:
 
 def _estimate_skew_angle(gray: np.ndarray) -> float:
     h, w = gray.shape[:2]
-    scale = min(1.0, 1000.0 / max(w, 1))
+    scale = min(1.0, 700.0 / max(w, 1))
     small = cv2.resize(gray, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
 
     # Adaptive Gaussian threshold handles uneven illumination and dark binding gutters
@@ -192,18 +204,22 @@ def _estimate_skew_angle(gray: np.ndarray) -> float:
         proj = np.sum(rot > 0, axis=1).astype(np.float64)
         return float(np.var(proj))
 
+    fast_deskew = os.environ.get("OCR_FAST_DESKEW", "").strip() == "1"
+    coarse_step = 3 if fast_deskew else 2
+    fine_half = 1.5 if fast_deskew else 2.0
+    step = 0.5 if fast_deskew else 0.25
+
     # Coarse-to-fine search over [-12, +12] degrees rotating the dilated line bars
     best_angle = 0.0
     best_score = -1.0
-    for angle in range(-12, 13, 2):
+    for angle in range(-12, 13, coarse_step):
         score = _score_angle(float(angle))
         if score > best_score:
             best_score = score
             best_angle = float(angle)
 
-    fine_start = max(-12.0, best_angle - 2.0)
-    fine_end = min(12.0, best_angle + 2.0)
-    step = 0.25
+    fine_start = max(-12.0, best_angle - fine_half)
+    fine_end = min(12.0, best_angle + fine_half)
     cur = fine_start
     while cur <= fine_end + 1e-9:
         score = _score_angle(cur)
@@ -217,25 +233,43 @@ def _estimate_skew_angle(gray: np.ndarray) -> float:
 
 def preprocess_page_image(
     image_bytes: bytes,
-    target_min_width: int = 1600,
+    target_min_width: int | None = None,
     need_binary: bool = False,
 ) -> dict:
     t0 = time.perf_counter()
     gray = decode_grayscale_image(image_bytes)
     gray = _trim_dark_margins(gray)
 
+    effective_min_width = (
+        _env_int("OCR_TARGET_MIN_WIDTH", 1600, 600, 2400)
+        if target_min_width is None
+        else int(target_min_width)
+    )
+    max_ocr_w = _env_int("OCR_MAX_OCR_WIDTH", MAX_UPSCALE_DIM, 800, MAX_UPSCALE_DIM)
+    max_ocr_h = _env_int("OCR_MAX_OCR_HEIGHT", MAX_UPSCALE_DIM, 800, MAX_UPSCALE_DIM)
+
     h, w = gray.shape[:2]
-    if w < target_min_width and w > 0 and h > 0:
-        # Cap narrow-tall upscaling so neither axis exceeds MAX_UPSCALE_DIM (4000px)
+    # Downscale oversized scans before upscaling, deskew, or Sauvola to keep CPU & RAM bounded
+    if w > 0 and h > 0 and (w > max_ocr_w or h > max_ocr_h):
+        down_scale = min(float(max_ocr_w) / float(w), float(max_ocr_h) / float(h))
+        new_w = max(1, int(round(w * down_scale)))
+        new_h = max(1, int(round(h * down_scale)))
+        gray = cv2.resize(gray, (new_w, new_h), interpolation=cv2.INTER_AREA)
+        h, w = gray.shape[:2]
+
+    cap_w = min(MAX_UPSCALE_DIM, max_ocr_w)
+    cap_h = min(MAX_UPSCALE_DIM, max_ocr_h)
+    if w < effective_min_width and w > 0 and h > 0:
+        # Cap narrow-tall upscaling so neither axis exceeds configured limits
         scale = min(
             2.5,
-            float(target_min_width) / float(w),
-            float(MAX_UPSCALE_DIM) / float(w),
-            float(MAX_UPSCALE_DIM) / float(h),
+            float(effective_min_width) / float(w),
+            float(cap_w) / float(w),
+            float(cap_h) / float(h),
         )
         if scale > 1.01:
-            new_w = max(1, min(MAX_UPSCALE_DIM, int(round(w * scale))))
-            new_h = max(1, min(MAX_UPSCALE_DIM, int(round(h * scale))))
+            new_w = max(1, min(cap_w, int(round(w * scale))))
+            new_h = max(1, min(cap_h, int(round(h * scale))))
             gray = cv2.resize(gray, (new_w, new_h), interpolation=cv2.INTER_LANCZOS4)
 
     angle = _estimate_skew_angle(gray)

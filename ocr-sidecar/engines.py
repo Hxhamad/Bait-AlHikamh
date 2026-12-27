@@ -27,8 +27,22 @@ PIPELINE_VERSION = "2"
 
 # Cap OpenMP / BLAS / OpenCV thread pools to prevent CPU oversubscription under concurrency
 _THREAD_CAP = max(1, int(os.environ.get("OCR_THREADS", "2") or "2"))
-for _env_var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+for _env_var in (
+    "OMP_THREAD_LIMIT",
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+):
     os.environ.setdefault(_env_var, str(_THREAD_CAP))
+
+
+def _get_tesseract_timeout_cap() -> int:
+    try:
+        val = int(os.environ.get("OCR_TESSERACT_TIMEOUT_S", "60") or "60")
+    except ValueError:
+        val = 60
+    return max(5, min(80, val))
 try:
     import cv2
 
@@ -259,14 +273,17 @@ class OcrEngineManager:
             "word_confidences": word_confs,
         }
 
-    def _run_tesseract(self, binary: np.ndarray, lang: str = "eng", timeout_s: int = 30) -> dict:
+    def _run_tesseract(self, binary: np.ndarray, lang: str = "eng", timeout_s: int | None = None) -> dict:
         import pytesseract  # type: ignore
 
         norm = normalize_lang_code(lang)
         tlang = TESS_LANG_MAP.get(norm, "eng")
         pil_img = Image.fromarray(binary)
-        cfg = "--oem 1 --psm 3"
-        effective_timeout = max(1, min(30, int(timeout_s)))
+        raw_psm = os.environ.get("OCR_TESSERACT_PSM", "3").strip()
+        psm = raw_psm if raw_psm in {"3", "4", "6", "11"} else "3"
+        cfg = f"--oem 1 --psm {psm}"
+        cap = _get_tesseract_timeout_cap()
+        effective_timeout = cap if timeout_s is None else max(1, min(cap, int(timeout_s)))
 
         with self._infer_locks["tesseract"]:
             data = pytesseract.image_to_data(
@@ -339,6 +356,7 @@ class OcrEngineManager:
         if deadline_s is None:
             deadline_s = float(os.environ.get("OCR_DEADLINE_S", "75") or "75")
         deadline_at = t0 + max(1.0, deadline_s)
+        tess_cap = _get_tesseract_timeout_cap()
 
         resolved_script, plan = self._candidate_plan(lang, script)
         if not plan:
@@ -350,6 +368,7 @@ class OcrEngineManager:
 
         out = None
         last_err: Exception | None = None
+        timed_out = False
         for engine_name, arg in plan:
             remaining = deadline_at - time.monotonic()
             if remaining <= 0:
@@ -361,13 +380,19 @@ class OcrEngineManager:
                     if not is_binary or binary is None:
                         binary = binarize_for_tesseract(gray)
                         is_binary = True
-                    out = self._run_tesseract(binary, lang=arg, timeout_s=int(min(30.0, max(1.0, remaining))))
+                    out = self._run_tesseract(
+                        binary,
+                        lang=arg,
+                        timeout_s=int(min(float(tess_cap), max(1.0, remaining))),
+                    )
                 elif engine_name == "rapidocr":
                     out = self._run_rapidocr(gray)
                 if out is not None:
                     break
             except Exception as exc:
                 last_err = exc
+                if isinstance(exc, TimeoutError) or "timeout" in str(exc).lower():
+                    timed_out = True
                 print(
                     f"[ocr-sidecar] engine={engine_name} failed ({type(exc).__name__}: {exc}), trying fallback",
                     file=sys.stderr,
@@ -376,6 +401,8 @@ class OcrEngineManager:
 
         if out is None:
             if last_err is not None:
+                if timed_out:
+                    raise TimeoutError(f"OCR engine timed out: {last_err}") from last_err
                 raise RuntimeError(f"All OCR engines failed: {last_err}") from last_err
             raise RuntimeError("No OCR engine available on sidecar")
 

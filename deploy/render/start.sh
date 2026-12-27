@@ -24,6 +24,14 @@ export OCR_HOST="127.0.0.1"
 export OCR_PORT="8787"
 export OCR_MAX_CONCURRENT="${OCR_MAX_CONCURRENT:-1}"
 export OCR_THREADS="${OCR_THREADS:-1}"
+export OMP_THREAD_LIMIT="${OMP_THREAD_LIMIT:-${OCR_THREADS}}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${OCR_THREADS}}"
+export OCR_TARGET_MIN_WIDTH="${OCR_TARGET_MIN_WIDTH:-1100}"
+export OCR_MAX_OCR_WIDTH="${OCR_MAX_OCR_WIDTH:-1400}"
+export OCR_MAX_OCR_HEIGHT="${OCR_MAX_OCR_HEIGHT:-2200}"
+export OCR_FAST_DESKEW="${OCR_FAST_DESKEW:-1}"
+export OCR_TESSERACT_TIMEOUT_S="${OCR_TESSERACT_TIMEOUT_S:-65}"
+export OCR_DEADLINE_S="${OCR_DEADLINE_S:-75}"
 if [[ -z "${OCR_SIDECAR_TOKEN:-}" ]]; then
   OCR_SIDECAR_TOKEN="$(openssl rand -hex 32)"
 fi
@@ -49,7 +57,7 @@ echo "[render-start] Launching OCR sidecar on ${OCR_HOST}:${OCR_PORT}..."
 /opt/ocr-venv/bin/python /app/ocr-sidecar/server.py &
 OCR_PID=$!
 
-for _ in $(seq 1 5); do
+for _ in $(seq 1 15); do
   if curl -fsS -H "Authorization: Bearer ${OCR_SIDECAR_TOKEN}" "http://127.0.0.1:${OCR_PORT}/health" >/dev/null 2>&1; then
     echo "[render-start] OCR sidecar is healthy."
     break

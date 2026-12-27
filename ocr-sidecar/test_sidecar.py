@@ -23,6 +23,7 @@ SIDECAR_DIR = Path(__file__).resolve().parent
 if str(SIDECAR_DIR) not in sys.path:
     sys.path.insert(0, str(SIDECAR_DIR))
 
+import engines  # noqa: E402
 import postprocess  # noqa: E402
 import preprocess  # noqa: E402
 import server as sidecar_server  # noqa: E402
@@ -92,6 +93,42 @@ class TestPreprocess(unittest.TestCase):
         res = preprocess.preprocess_page_image(raw, target_min_width=1600, need_binary=False)
         self.assertLessEqual(res["height"], 4000)
         self.assertLessEqual(res["width"], 4000)
+
+    def test_downscales_oversized_scan_with_env_caps(self) -> None:
+        raw = _make_png_bytes(2400, 3000)
+        with mock.patch.dict(
+            os.environ,
+            {"OCR_MAX_OCR_WIDTH": "1400", "OCR_MAX_OCR_HEIGHT": "2200", "OCR_FAST_DESKEW": "1"},
+            clear=False,
+        ):
+            res = preprocess.preprocess_page_image(raw, need_binary=False)
+        self.assertLessEqual(res["width"], 1400)
+        self.assertLessEqual(res["height"], 2200)
+
+
+class TestEngines(unittest.TestCase):
+    def test_omp_thread_limit_is_set(self) -> None:
+        self.assertIn("OMP_THREAD_LIMIT", os.environ)
+        self.assertTrue(os.environ["OMP_THREAD_LIMIT"].strip().isdigit())
+
+    def test_tesseract_timeout_raises_timeout_error(self) -> None:
+        mgr = object.__new__(engines.OcrEngineManager)
+        mgr.tesseract_available = True
+        mgr.kraken_available = False
+        mgr.kraken_model_paths = {}
+        mgr.rapidocr_available = False
+        pre = {
+            "gray": np.full((60, 80), 240, dtype=np.uint8),
+            "binary": np.full((60, 80), 255, dtype=np.uint8),
+            "is_binary": True,
+        }
+        with mock.patch.object(
+            engines.OcrEngineManager,
+            "_run_tesseract",
+            side_effect=RuntimeError("Tesseract process timeout"),
+        ):
+            with self.assertRaises(TimeoutError):
+                mgr.route_and_recognize(pre, lang="en", script="latin")
 
 
 class TestPostprocess(unittest.TestCase):
