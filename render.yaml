@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: bait-alhikamh
+    runtime: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: LLM_PROVIDER
+        value: "meta"
+      - key: LLM_MODEL
+        value: "muse-ember-1.1"
+      - key: LLM_BASE_URL
+        value: "https://api.meta.ai/v1"
+      - key: META_API_KEY
+        sync: false
+      - key: DAILY_HYBRID_LIMIT
+        value: "100"
+      - key: DAILY_TRANSLATE_LIMIT
+        value: "150"
+      - key: AUTO_OCR_MAX_PAGES
+        value: "1"
+      - key: OCR_MAX_CONCURRENT
+        value: "1"
+      - key: OCR_THREADS
+        value: "1"
+      - key: OPENALEX_API_KEY
+        value: ""
+      - key: NCBI_API_KEY
+        value: ""
+      - key: CROSSREF_MAILTO
+        value: ""

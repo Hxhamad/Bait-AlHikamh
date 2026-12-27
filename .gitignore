@@ -24,6 +24,7 @@ Thumbs.db
 .idea/
 
 # Optional local OCR sidecar artifacts
+ocr-sidecar/.ocr.env
 ocr-sidecar/.venv/
 ocr-sidecar/models/
 ocr-sidecar/__pycache__/
