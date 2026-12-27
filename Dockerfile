@@ -26,9 +26,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       tesseract-ocr-lat \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root UID 1000 user
-RUN useradd -m -u 1000 user
-
 WORKDIR /app
 
 COPY ocr-sidecar/requirements.txt ocr-sidecar/download_models.py /app/ocr-sidecar/
@@ -52,12 +49,13 @@ COPY public ./public
 COPY ocr-sidecar ./ocr-sidecar
 COPY deploy/render/start.sh /app/deploy/render/start.sh
 
-RUN chmod +x /app/deploy/render/start.sh \
-    && chown -R user:user /app /opt/ocr-venv
+RUN sed -i 's/\r$//' /app/deploy/render/start.sh \
+    && chmod +x /app/deploy/render/start.sh \
+    && chown -R node:node /app /opt/ocr-venv
 
-USER user
+USER node
 
-ENV HOME=/home/user \
+ENV HOME=/home/node \
     HOST=0.0.0.0 \
     PORT=10000
 
