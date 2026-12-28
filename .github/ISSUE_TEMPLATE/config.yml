@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: الاستعراض التجاري أو الشراكات المؤسسية (Commercial / Showcase Inquiries)
+    url: https://github.com/Hxhamad
+    about: هذا المشروع مخصّص أساسًا للتطوير والاستعمال الأكاديمي والبحثي؛ وللأغراض التجارية أو الاستعراض المؤسسي يُرجى التواصل مباشرةً مع صاحب المشروع (@Hxhamad).
+  - name: دليل المساهمة للباحثين والمطوّرين (CONTRIBUTING.md)
+    url: https://github.com/Hxhamad/Bait-AlHikamh/blob/main/CONTRIBUTING.md
+    about: اقرأ طرق المساهمة العلمية والبرمجية ومهام البداية المقترحة (Good First Issues).

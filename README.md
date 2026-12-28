@@ -4,6 +4,13 @@
 
 > Bait Al-Hikamh is a zero-dependency Arabic academic research agent covering 10 unified ISCED-F research hubs (with full legacy ID aliases) and 28 registered read-only MCP/REST connectors (26 keyless always-available + 2 optional-key OA full-text aggregators), including 7 open book/textbook sources (Project Gutenberg, Wikibooks, Wikisource EN, LibreTexts, OpenStax, Turath.io, Internet Archive), OA full-text retrieval with SSRF-safe host allowlisting, strict per-connector citation verification, customizable server stacks, and on-demand domain-aware academic translation.
 
+## الرسالة والمبادرة المفتوحة (Mission & Open Research Initiative)
+
+أُنشئ **«بيت الحكمة»** ليكون **نقطة بداية مفتوحة لتطوير وتسهيل البحث الأكاديمي الموثّق في العالم العربي**، وليثبت عمليًا أن بناء أدوات بحثية عربية عالية المصداقية وسريعة ومنخفضة التكلفة أمرٌ ممكن ومتاح للجميع.
+
+- **مبادرة علمية بلا طلب دعم مالي:** لا يسعى هذا المشروع إلى جمع تبرعات أو دعم مالي؛ بل يفتح أبوابه لكل طالب وباحث وعضو هيئة تدريس ومطوّر عربي للاستفادة منه، والبناء عليه، وتطويره، وتوسيع مصادره ومعيار تقييمه المفتوح (`T1–T8`). طالع دليل المساهمة في [**`CONTRIBUTING.md`**](CONTRIBUTING.md).
+- **الغرض الأساسي والتواصل للأغراض التجارية:** هذا المشروع مخصّص أساسًا **للتطوير والاستعمال الأكاديمي والبحثي**. وإذا رغب أي شخص أو جهة في استعراض المشروع أو توظيفه لأغراض تجارية أو مؤسسية أو شراكات مشابهة، يُرجى التواصل مباشرةً مع صاحب المشروع ([`@Hxhamad`](https://github.com/Hxhamad)) لبحث الموضوع والتنسيق حوله.
+
 ## المزايا الرئيسية
 
 1. **١٠ محاور بحثية أكاديمية (ISCED-F) + هيكل خوادم مخصّص مستقل**
@@ -102,6 +109,8 @@
 ├── tests/
 │   ├── smoke.test.mjs              # اختبارات الدخان والأمان والمهام غير المتزامنة
 │   └── multi-source.test.mjs       # اختبارات السجل والمحاور والنص الكامل والترجمة وOCR والمرونة وثوابت الواجهة
+├── .github/ISSUE_TEMPLATE/         # قوالب اقتراح المصادر ومهام التقييم والبلاغات على GitHub
+├── CONTRIBUTING.md                 # دليل المساهمة للباحثين والطلبة والمطوّرين العرب
 ├── package.json                    # تعريف المشروع وأوامر التشغيل والاختبار (صفر اعتماديات)
 ├── .env.example                    # قالب متغيرات البيئة (بلا أسرار)
 └── PROJECT_LOG.md                  # سجل العمليات والمراحل الكامل (الأقسام 1–17)
@@ -155,6 +164,11 @@ npm start
 - **منع SSRF:** يقتصر باني الهياكل المخصّصة على السجل الداخلي المفحوص (`registry.mjs`)، وتُرفض أي معرّفات غير معروفة أو غير متاحة.
 - **حماية الروابط وPrompt Injection:** تغليف نصوص الشاملة داخل `<shamela_source_data>` والمصادر الأخرى داخل `<external_source_data>` ونصوص الترجمة داخل `<translation_source_data>`، ورفض أي رابط يخالف `allowedCitationPatterns` أو غير HTTPS أو يبدأ بـ `javascript:` / `data:`.
 - **حماية الأسرار والنطاق:** ربط افتراضي بـ `127.0.0.1`، `CSP` صارم بلا `'unsafe-inline'`، فحص `Origin` و`Sec-Fetch-Site`، `APP_ACCESS_TOKEN` بمقارنة زمنية ثابتة، و`sanitizeErrorText` لحجب المفاتيح في رسائل الخطأ.
+
+## المساهمة والتواصل
+
+- **للباحثين والطلبة والمطوّرين:** نرحّب باقتراح مصادر ومجلات عربية مفتوحة، وتوسيع معيار التقييم (`T1–T8`)، أو تطوير موصلات جديدة عبر [**دليل المساهمة (`CONTRIBUTING.md`)**](CONTRIBUTING.md) وقوالب [GitHub Issues](https://github.com/Hxhamad/Bait-AlHikamh/issues/new/choose).
+- **للاستعراض التجاري أو الأغراض المؤسسية:** المشروع مخصّص أساسًا للتطوير والاستعمال الأكاديمي والبحثي؛ وفي حال الرغبة في استعراضه أو استخدامه لأغراض تجارية أو شراكات مشابهة، يُرجى التواصل مباشرةً مع [`@Hxhamad`](https://github.com/Hxhamad) لبحث الموضوع.
 
 ## الرخصة
 

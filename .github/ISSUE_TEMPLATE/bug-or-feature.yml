@@ -1,0 +1,27 @@
+name: بلاغ تقني أو تحسين برمجي
+description: الإبلاغ عن خطأ في موصل أو واجهة أو OCR، أو اقتراح تحسين هندسي
+title: "[تحسين / بلاغ]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: نوع الطلب
+      options:
+        - بلاغ خطأ تقني (Bug)
+        - تحسين برمجي أو ميزة جديدة (Feature)
+        - جودة الترجمة أو العربية الأكاديمية أو OCR
+    validations:
+      required: true
+  - type: input
+    id: component
+    attributes:
+      label: الجزء المتأثر (اختياري)
+      placeholder: "مثال: src/servers/stem-connectors.mjs أو ocr-sidecar/ أو public/app.js"
+  - type: textarea
+    id: details
+    attributes:
+      label: الوصف وخطوات إعادة الإنتاج أو المقترح
+      placeholder: "اشرح المشكلة أو التحسين بوضوح، وأرفق السؤال أو الرسالة إن وُجدت (دون أي مفاتيح API)."
+    validations:
+      required: true

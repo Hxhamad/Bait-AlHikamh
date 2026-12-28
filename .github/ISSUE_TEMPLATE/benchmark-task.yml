@@ -1,0 +1,30 @@
+name: إضافة مهمة تقييم معياري جديدة (Benchmark Task)
+description: اقترح سؤالًا بحثيًا موحّدًا لتوسيع معيار التقييم المفتوح (T1–T8) لوكلاء البحث الأكاديمي العربي
+title: "[معيار تقييم]: "
+labels: ["benchmark", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        يساعد معيار التقييم المفتوح (`docs/BENCHMARK_EVALUATION.md`) في قياس دقة ومصداقية وكلاء البحث الأكاديمي العربي بموضوعية ومنع الهلوسة.
+  - type: input
+    id: specialty
+    attributes:
+      label: التخصص الأكاديمي والميزة المختبرة
+      placeholder: "مثال: القانون المقارن — التحقق من نص مادة نظامية مع رابط رسمي"
+    validations:
+      required: true
+  - type: textarea
+    id: prompt
+    attributes:
+      label: نص السؤال البحثي الحرفي (Verbatim Arabic Prompt)
+      placeholder: "اكتب السؤال كما سيُطرح على الوكيل حرفيًا..."
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: المصادر الموثّقة المتوقعة وطريقة التحقق
+      placeholder: "اذكر المصادر المفتوحة المتوقعة (DOI / كتاب / رابط رسمي) وأي فخ هلوسة أو قيد منهجي يجب اختباره."
+    validations:
+      required: true
