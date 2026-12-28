@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-labelledby="title desc">
+  <title id="title">Bait Al-Hikamh — 3-Way Academic Benchmark</title>
+  <desc id="desc">Overall verified scores out of 800 and average latency across 8 blind academic research tasks comparing heavyweight frontier agents Antigravity (Neon) and Codex (Astra) against Bait Al-Hikamh running lightweight, fast, low-cost models (Meta Muse Ember 1.1 and DeepSeek Flash) on Render Free.</desc>
+
+  <defs>
+    <clipPath id="card-clip">
+      <rect x="0.75" y="0.75" width="958.5" height="418.5" rx="10"/>
+    </clipPath>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; }
+      .card-title { font-size: 20px; font-weight: 700; fill: #151412; letter-spacing: -0.015em; }
+      .meta { font-size: 10.5px; font-weight: 600; fill: #5A554C; letter-spacing: 0.05em; }
+      .section-hd { font-size: 12px; font-weight: 700; fill: #151412; letter-spacing: 0.04em; text-transform: uppercase; }
+      .section-sub { font-size: 10.5px; fill: #5A554C; }
+      .bar-label { font-size: 12px; font-weight: 600; fill: #151412; }
+      .bar-sub { font-size: 10px; fill: #6B645A; }
+      .val { font-size: 11.5px; font-weight: 700; fill: #151412; }
+      .val-muted { font-size: 10.5px; font-weight: 500; fill: #5A554C; }
+      .axis { font-size: 9.5px; fill: #787166; }
+      .kpi-num { font-size: 22px; font-weight: 700; fill: #151412; letter-spacing: -0.02em; }
+      .kpi-label { font-size: 11px; font-weight: 700; fill: #151412; }
+      .kpi-note { font-size: 10px; fill: #5A554C; }
+      .legend { font-size: 9.5px; fill: #5A554C; }
+      .badge-txt { font-size: 9px; font-weight: 700; fill: #FAF7F0; letter-spacing: 0.04em; }
+    </style>
+  </defs>
+
+  <!-- Outer archival card (works crisply on both GitHub Light #FFFFFF and Dark #0D1117) -->
+  <rect x="0.75" y="0.75" width="958.5" height="418.5" rx="10" fill="#FAF7F0" stroke="#D9D1C3" stroke-width="1.5"/>
+  <!-- Top editorial rule accent clipped cleanly to rounded corners -->
+  <g clip-path="url(#card-clip)">
+    <rect x="0" y="0" width="960" height="5" fill="#151412"/>
+  </g>
+
+  <!-- Header -->
+  <text x="32" y="42" class="sans card-title">Bait Al-Hikamh — 3-Way Academic Benchmark</text>
+  <text x="32" y="60" class="sans section-sub">8 blind tasks · Lightweight, faster &amp; cheaper models (Bait Al-Hikamh) vs heavyweight frontier agents</text>
+  <text x="928" y="40" text-anchor="end" class="mono meta">2026-12-28 · COMMIT 9e1c8bd</text>
+  <text x="928" y="56" text-anchor="end" class="mono meta">8 BLIND TASKS · /800 PTS</text>
+
+  <!-- Header Divider -->
+  <line x1="32" y1="74" x2="928" y2="74" stroke="#D9D1C3" stroke-width="1"/>
+
+  <!-- Vertical Panel Divider -->
+  <line x1="590" y1="90" x2="590" y2="306" stroke="#E2DACB" stroke-width="1"/>
+
+  <!-- ==================== LEFT PANEL: OVERALL SCORE ==================== -->
+  <text x="32" y="102" class="sans section-hd">Overall Verified Score (/800)</text>
+  <text x="562" y="102" text-anchor="end" class="sans section-sub">Higher is better</text>
+
+  <!-- Plot coordinates: x = 32..562 -> track x = 228..458 (width = 230px => 100% = 230px) -->
+  <!-- Gridlines (0%, 25%, 50%, 75%, 100%) -->
+  <line x1="228" y1="114" x2="228" y2="278" stroke="#D9D1C3" stroke-width="1"/>
+  <line x1="285.5" y1="114" x2="285.5" y2="278" stroke="#E6DFD3" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="343" y1="114" x2="343" y2="278" stroke="#E6DFD3" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="400.5" y1="114" x2="400.5" y2="278" stroke="#E6DFD3" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="458" y1="114" x2="458" y2="278" stroke="#D9D1C3" stroke-width="1"/>
+
+  <!-- Axis ticks -->
+  <text x="228" y="292" text-anchor="middle" class="mono axis">0%</text>
+  <text x="285.5" y="292" text-anchor="middle" class="mono axis">25%</text>
+  <text x="343" y="292" text-anchor="middle" class="mono axis">50%</text>
+  <text x="400.5" y="292" text-anchor="middle" class="mono axis">75%</text>
+  <text x="458" y="292" text-anchor="middle" class="mono axis">100%</text>
+
+  <!-- Row 1: Antigravity (Neon) — 764 / 800 = 95.5% -> 219.65px -->
+  <text x="32" y="135" class="sans bar-label">Antigravity (Neon)</text>
+  <text x="32" y="149" class="sans bar-sub">Heavyweight frontier agent</text>
+  <rect x="228" y="124" width="230" height="22" rx="3" fill="#EFEAE0"/>
+  <rect x="228" y="124" width="219.6" height="22" rx="3" fill="#24508A"/>
+  <text x="468" y="139" class="mono val">764/800 <tspan class="val-muted">(95.5%)</tspan></text>
+
+  <!-- Row 2: Codex (Astra) — 764 / 800 = 95.5% -> 219.65px -->
+  <text x="32" y="177" class="sans bar-label">Codex (Astra)</text>
+  <text x="32" y="191" class="sans bar-sub">Heavyweight frontier agent</text>
+  <rect x="228" y="166" width="230" height="22" rx="3" fill="#EFEAE0"/>
+  <rect x="228" y="166" width="219.6" height="22" rx="3" fill="#1F6B52"/>
+  <text x="468" y="181" class="mono val">764/800 <tspan class="val-muted">(95.5%)</tspan></text>
+
+  <!-- Row 3: Bait Al-Hikamh (Meta + DeepSeek) — 558 + 156 = 714 / 800 = 89.25% -->
+  <!-- 558/800 * 230 = 160.4px; 156/800 * 230 = 44.85px (total 205.3px) -->
+  <text x="32" y="219" class="sans bar-label">Bait Al-Hikamh</text>
+  <text x="32" y="233" class="sans bar-sub">Fast, low-cost (Meta + DeepSeek)</text>
+  <rect x="228" y="208" width="230" height="22" rx="3" fill="#EFEAE0"/>
+  <rect x="228" y="208" width="160.4" height="22" rx="3" fill="#151412"/>
+  <rect x="388.4" y="208" width="44.9" height="22" rx="0" fill="#8C7A5B"/>
+  <rect x="431.3" y="208" width="2" height="22" rx="1" fill="#8C7A5B"/>
+  <line x1="388.4" y1="208" x2="388.4" y2="230" stroke="#FAF7F0" stroke-width="1.2"/>
+  <text x="468" y="223" class="mono val">714/800 <tspan class="val-muted">(89.3%)</tspan></text>
+
+  <!-- Row 4: Bait Al-Hikamh (Meta only, 6 unblocked) — 558 / 600 = 93.0% -> 213.9px -->
+  <text x="32" y="261" class="sans bar-label">Bait Al-Hikamh (6 tasks)</text>
+  <text x="32" y="275" class="sans bar-sub" fill="#A84432">Meta only · 2 blocked by filter</text>
+  <rect x="228" y="250" width="230" height="22" rx="3" fill="#EFEAE0"/>
+  <rect x="228" y="250" width="213.9" height="22" rx="3" fill="#4A463F"/>
+  <text x="468" y="265" class="mono val">558/600 <tspan class="val-muted">(93.0%)</tspan></text>
+
+  <!-- Left panel micro legend -->
+  <rect x="32" y="302" width="9" height="9" rx="1.5" fill="#151412"/>
+  <text x="46" y="310" class="sans legend">Meta base (558)</text>
+  <rect x="136" y="302" width="9" height="9" rx="1.5" fill="#8C7A5B"/>
+  <text x="150" y="310" class="sans legend">DeepSeek rescue (+156 on T4, T6)</text>
+
+  <!-- ==================== RIGHT PANEL: AVERAGE LATENCY ==================== -->
+  <text x="616" y="102" class="sans section-hd">Average Latency / Task</text>
+  <text x="928" y="102" text-anchor="end" class="sans section-sub">Lower is faster</text>
+
+  <!-- Track x = 720..880 (width = 160px => 0..80s, so 1s = 2px) -->
+  <line x1="720" y1="118" x2="720" y2="274" stroke="#D9D1C3" stroke-width="1"/>
+  <line x1="760" y1="118" x2="760" y2="274" stroke="#E6DFD3" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="800" y1="118" x2="800" y2="274" stroke="#E6DFD3" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="840" y1="118" x2="840" y2="274" stroke="#E6DFD3" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="880" y1="118" x2="880" y2="274" stroke="#D9D1C3" stroke-width="1"/>
+
+  <text x="720" y="292" text-anchor="middle" class="mono axis">0s</text>
+  <text x="760" y="292" text-anchor="middle" class="mono axis">20s</text>
+  <text x="800" y="292" text-anchor="middle" class="mono axis">40s</text>
+  <text x="840" y="292" text-anchor="middle" class="mono axis">60s</text>
+  <text x="880" y="292" text-anchor="middle" class="mono axis">80s</text>
+
+  <!-- Bait Al-Hikamh: 30.5s -> 61px -->
+  <text x="616" y="143" class="sans bar-label">Bait Al-Hikamh</text>
+  <text x="616" y="157" class="sans bar-sub">244s total (8 tasks)</text>
+  <rect x="720" y="132" width="160" height="22" rx="3" fill="#EFEAE0"/>
+  <rect x="720" y="132" width="61" height="22" rx="3" fill="#151412"/>
+  <rect x="787" y="135" width="64" height="16" rx="3" fill="#151412"/>
+  <text x="819" y="146.2" text-anchor="middle" class="mono badge-txt">2.2x FAST</text>
+  <text x="888" y="147" class="mono val">30.5s</text>
+
+  <!-- Antigravity (Neon): 66.0s -> 132px -->
+  <text x="616" y="196" class="sans bar-label">Antigravity</text>
+  <text x="616" y="210" class="sans bar-sub">528s total (Neon)</text>
+  <rect x="720" y="185" width="160" height="22" rx="3" fill="#EFEAE0"/>
+  <rect x="720" y="185" width="132" height="22" rx="3" fill="#24508A"/>
+  <text x="888" y="200" class="mono val">66.0s</text>
+
+  <!-- Codex (Astra): 68.8s -> 137.6px -->
+  <text x="616" y="249" class="sans bar-label">Codex</text>
+  <text x="616" y="263" class="sans bar-sub">550s total (Astra)</text>
+  <rect x="720" y="238" width="160" height="22" rx="3" fill="#EFEAE0"/>
+  <rect x="720" y="238" width="137.6" height="22" rx="3" fill="#1F6B52"/>
+  <text x="888" y="253" class="mono val">68.8s</text>
+
+  <text x="616" y="310" class="sans legend">Wall-clock avg · Lightweight models vs frontier agents</text>
+
+  <!-- ==================== BOTTOM 4-COLUMN KPI STRIP ==================== -->
+  <line x1="32" y1="326" x2="928" y2="326" stroke="#D9D1C3" stroke-width="1"/>
+
+  <!-- KPI 1 -->
+  <text x="52" y="362" class="mono kpi-num">0 / 24</text>
+  <text x="52" y="381" class="sans kpi-label">Fabricated Citations</text>
+  <text x="52" y="397" class="sans kpi-note">Live-audited via NVD, arXiv, Crossref</text>
+  <line x1="256" y1="340" x2="256" y2="404" stroke="#E2DACB" stroke-width="1"/>
+
+  <!-- KPI 2 -->
+  <text x="276" y="362" class="mono kpi-num">98 / 100</text>
+  <text x="276" y="381" class="sans kpi-label">#1 in Quran &amp; Tafsir (T2)</text>
+  <text x="276" y="397" class="sans kpi-note">Outscored both frontier agents in 25.7s</text>
+  <line x1="480" y1="340" x2="480" y2="404" stroke="#E2DACB" stroke-width="1"/>
+
+  <!-- KPI 3 -->
+  <text x="500" y="362" class="mono kpi-num">2.2x</text>
+  <text x="500" y="381" class="sans kpi-label">Faster &amp; Much Cheaper</text>
+  <text x="500" y="397" class="sans kpi-note">Lightweight models on Render $0</text>
+  <line x1="704" y1="340" x2="704" y2="404" stroke="#E2DACB" stroke-width="1"/>
+
+  <!-- KPI 4 -->
+  <text x="724" y="362" class="mono kpi-num" fill="#8C7A5B">+156 pts</text>
+  <text x="724" y="381" class="sans kpi-label">DeepSeek Rescue Gain</text>
+  <text x="724" y="397" class="sans kpi-note">Unlocked Meta-filtered T4 &amp; T6</text>
+</svg>
