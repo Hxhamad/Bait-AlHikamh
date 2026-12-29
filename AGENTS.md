@@ -13,8 +13,8 @@
 
 ## UI and Arabic copy
 
-- Keep the strict two-color monochrome palette of black ink (`#151412`) and warm cream linen-textured paper (`#F4EFE3`), with the inverted dark theme, unified under `Scheherazade New`. Keep the interface text-only with zero images, logos, favicons, SVGs, colored accents, Unicode icon glyphs (such as `✓`, `●`, `▾`, and `↗`), or inline `style=` attributes. Bump both asset `?v=` values in `public/index.html` after any change to CSS or JavaScript.
-- Review every edited Arabic sentence for dangling links and obsolete mode labels. Remove dead branches and clear duplicate error bubbles when opening a modal. Preserve editor-footnote labels such as `حاشية المحقق` and `حواشي المحققين`.
+- Keep the curated Illuminated 16-Ray Shamsa Dark-First palette (`#12141E`/`#191C2B` midnight lapis, `#F2ECDC`/`#BFB8C9` ivory ink, `#DFB45A` royal gold, `#82ADE8` celestial lapis) with the warm illuminated parchment light theme (`#F7F2E4`/`#EFE8D5`, `#18171C`/`#494754`, `#875F16`, `#1F3D73`) and woven paper texture, unified under `Scheherazade New`. Keep decorative vector art limited to the `aria-hidden="true"` illuminated Shamsa ornaments, with zero raster images, favicons, Unicode icon glyphs (such as `✓`, `●`, `▾`, and `↗`), or inline `style=` attributes. Bump both asset `?v=` values in `public/index.html` after any change to CSS or JavaScript.
+- Keep Bayt Al-Hikma framed as a multi-source Arabic academic research platform across all 28 open sources and 10 hubs (do not center Al-Maktaba Al-Shamela as the site's focus). Review every edited Arabic sentence for dangling links and obsolete mode labels. Remove dead branches and clear duplicate error bubbles when opening a modal. Preserve editor-footnote labels such as `حاشية المحقق` and `حواشي المحققين`.
 - Preserve backward compatibility with sessions and preferences saved under `shamela_quiet_sessions_v1` and `shamela_quiet_prefs_v1`.
 
 ## Verification and Git
