@@ -471,7 +471,7 @@ test('criterion 6: translation prompt, hub-medicine-health guidance, and citatio
   }
 });
 
-test('criterion 7: public/ asset versions bumped to ?v=20270123 and Illuminated Shamsa / strict CSP / no-glyph invariants hold', async () => {
+test('criterion 7: public/ asset versions bumped to ?v=20270124 and Illuminated Shamsa / strict CSP / no-glyph invariants hold', async () => {
   const [html, css, js, serverSrc] = await Promise.all([
     readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
@@ -479,10 +479,12 @@ test('criterion 7: public/ asset versions bumped to ?v=20270123 and Illuminated 
     readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
   ]);
 
-  assert.equal((html.match(/\?v=20270123/g) || []).length, 2, 'public/index.html must contain both ?v=20270123 asset links');
-  assert.doesNotMatch(html, /\?v=20270120/);
-  assert.match(html, /\/styles\.css\?v=20270123/);
-  assert.match(html, /\/app\.js\?v=20270123/);
+  assert.equal((html.match(/\?v=20270124/g) || []).length, 2, 'public/index.html must contain both ?v=20270124 asset links');
+  assert.doesNotMatch(html, /\?v=20270123/);
+  assert.match(html, /\/styles\.css\?v=20270124/);
+  assert.match(html, /\/app\.js\?v=20270124/);
+  assert.doesNotMatch(html, /btnCopyCite|نسخ العزو|reader-copy-group/);
+  assert.doesNotMatch(js, /btnCopyCite|btn-copy-cite|نسخ العزو/);
 
   for (const [name, content] of [['index.html', html], ['styles.css', css], ['app.js', js]]) {
     assert.doesNotMatch(content, /[✓●▾↗]/, `${name} must contain zero forbidden glyphs`);

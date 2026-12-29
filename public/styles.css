@@ -1628,13 +1628,10 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 12px 20px;
   border-top: 1px solid var(--orn-rule);
-}
-.reader-copy-group {
-  display: inline-flex;
-  gap: 6px;
 }
 .reader-external-link {
   display: inline-flex;
