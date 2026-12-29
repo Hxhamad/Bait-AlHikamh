@@ -221,7 +221,7 @@ export const turathConnector = {
   needsKey: false,
   envKeyName: null,
   isAvailable: () => true,
-  rateLimitNote: 'مجاني بلا مفتاح — واجهة JSON سريعة للكتب التراثية العربية وصفحاتها (احتياط ومساند للشاملة)',
+  rateLimitNote: 'مجاني بلا مفتاح — واجهة JSON سريعة للكتب التراثية العربية وصفحاتها',
   allowedCitationPatterns: [TURATH_URL_RE],
   supportsOpen: true,
   supportedFilters: ['difficulty', 'author', 'work'],

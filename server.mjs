@@ -130,7 +130,7 @@ function getResearchStreamHeaders(req, serverCfg = getServerConfig()) {
 const RESEARCH_JOBS_PATH = '/api/research/jobs';
 const RESEARCH_START_MESSAGE = 'يحلل السؤال ويُعدّ خطة البحث…';
 const JOB_TOOL_MESSAGES = new Map([
-  ['shamela_find', 'يبحث في المكتبة الشاملة…'],
+  ['shamela_find', 'يبحث في المصادر التراثية العربية…'],
   ['shamela_find_scoped', 'يبحث داخل كتب محددة…'],
   ['shamela_open', 'يفتح صفحة المصدر…'],
   ['shamela_open_many', 'يفتح صفحات مختارة للمراجعة…'],
@@ -1141,7 +1141,7 @@ if (IS_MAIN) {
     const servers = getPublicServersMetadata();
     const availableCount = servers.filter((s) => s.available).length;
     console.log(`بيت الحكمة يعمل الآن على: http://${bootCfg.HOST}:${server.address().port}`);
-    console.log(`وسيط المكتبة الشاملة (MCP): ${bootCfg.SHAMELA_MCP_URL}`);
+    console.log(`خادم المصادر التراثية (MCP): ${bootCfg.SHAMELA_MCP_URL}`);
     console.log(`السجل الأكاديمي: ${availableCount}/${servers.length} خادم متاح · ${getPublicSpecializations().length} محورًا بحثيًا (ISCED-F)`);
     console.log(`حالة LLM API: ${llm.configured ? `مفعّل (${llm.provider} / ${llm.model})` : 'غير مضبوط (أضف مفتاح LLM API على الخادم لتفعيل البحث)'}`);
     console.log(`حالة الترجمة: ${tr.configured ? `مفعّل (${tr.provider} / ${tr.model})` : 'غير مضبوط'}`);

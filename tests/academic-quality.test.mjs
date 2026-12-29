@@ -471,7 +471,7 @@ test('criterion 6: translation prompt, hub-medicine-health guidance, and citatio
   }
 });
 
-test('criterion 7: public/ asset versions bumped to ?v=20270120 and strict monochrome/CSP/no-glyph invariants hold', async () => {
+test('criterion 7: public/ asset versions bumped to ?v=20270123 and Illuminated Shamsa / strict CSP / no-glyph invariants hold', async () => {
   const [html, css, js, serverSrc] = await Promise.all([
     readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
@@ -479,19 +479,25 @@ test('criterion 7: public/ asset versions bumped to ?v=20270120 and strict monoc
     readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
   ]);
 
-  assert.equal((html.match(/\?v=20270120/g) || []).length, 2, 'public/index.html must contain both ?v=20270120 asset links');
-  assert.doesNotMatch(html, /\?v=20270119/);
-  assert.match(html, /\/styles\.css\?v=20270120/);
-  assert.match(html, /\/app\.js\?v=20270120/);
+  assert.equal((html.match(/\?v=20270123/g) || []).length, 2, 'public/index.html must contain both ?v=20270123 asset links');
+  assert.doesNotMatch(html, /\?v=20270120/);
+  assert.match(html, /\/styles\.css\?v=20270123/);
+  assert.match(html, /\/app\.js\?v=20270123/);
 
   for (const [name, content] of [['index.html', html], ['styles.css', css], ['app.js', js]]) {
     assert.doesNotMatch(content, /[✓●▾↗]/, `${name} must contain zero forbidden glyphs`);
     assert.doesNotMatch(content, /<img\b/i, `${name} must contain zero <img>`);
-    assert.doesNotMatch(content, /<svg\b/i, `${name} must contain zero <svg>`);
     assert.doesNotMatch(content, /\bstyle\s*=/i, `${name} must contain zero inline style=`);
     assert.doesNotMatch(content, /unsafe-inline/i, `${name} must contain zero unsafe-inline`);
   }
+  assert.doesNotMatch(css, /<svg\b/i, 'styles.css must contain zero <svg>');
+  assert.doesNotMatch(js, /<svg\b/i, 'app.js must contain zero <svg>');
+  const htmlSvgs = html.match(/<svg\b[^>]*>/gi) || [];
+  assert.equal(htmlSvgs.length, 2, 'index.html must contain only the 2 decorative Shamsa SVGs');
   assert.doesNotMatch(serverSrc, /unsafe-inline/i, 'server.mjs CSP must contain zero unsafe-inline');
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
-  assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3']);
+  assert.deepEqual(hexColors.sort(), [
+    '#12141E', '#18171C', '#191C2B', '#1F3D73', '#494754', '#82ADE8',
+    '#875F16', '#BFB8C9', '#DFB45A', '#EFE8D5', '#F2ECDC', '#F7F2E4',
+  ]);
 });

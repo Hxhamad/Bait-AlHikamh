@@ -15,13 +15,13 @@ const RESEARCH_TIMEOUT_MS = 120_000;
 const RESEARCH_TIMEOUT_MESSAGE = 'انتهت مهلة البحث. أعد المحاولة بعد لحظات.';
 const DEFAULT_SPECIALIZATION = 'hub-education-general';
 const DEFAULT_ACADEMIC_DISCLAIMER = 'أداة بحث أكاديمي موثّقة بالقراءة فقط · راجع المصدر الأصلي وتحقق من السياق والأرقام قبل الاعتماد العلمي';
-const DEFAULT_SHAMELA_DISCLAIMER = 'أدوات الشاملة وسيلة للبحث والتوثيق لا للفتوى · افتح صفحة المصدر وتحقق من السياق قبل الاعتماد';
+const DEFAULT_SHAMELA_DISCLAIMER = 'مصادر الدراسات الشرعية والتراثية وسيلة للبحث والتوثيق الأكاديمي لا للفتوى · افتح صفحة المصدر وتحقق من السياق قبل الاعتماد';
 const DEFAULT_SHAMELA_PATTERN = /^https:\/\/shamela\.ws\/book\/\d+\/\d+$/;
 const DEFAULT_LOCAL_OCR_META = 'قراءة محلية لصورة الصفحة عبر OpenCV ثم Kraken / Tesseract / RapidOCR بلا LLM وبلا VLM.';
 const MAX_CUSTOM_STACKS = 20;
 
 const state = {
-  theme: 'light',
+  theme: 'dark',
   readSize: 21,
   field: 'body', // 'body' | 'footnotes'
   scopeMode: 'domain', // 'domain' | 'custom'
@@ -729,9 +729,6 @@ function loadPrefs() {
     if (typeof p.specialization === 'string' && p.specialization) {
       state.specialization = p.specialization;
       state.explicitShamelaDefault = false;
-    } else if (p.specialization === '' && p.explicitShamelaDefault === true) {
-      state.specialization = '';
-      state.explicitShamelaDefault = true;
     } else {
       state.specialization = DEFAULT_SPECIALIZATION;
       state.explicitShamelaDefault = false;
@@ -772,10 +769,16 @@ function savePrefs() {
 
 function applyPrefs() {
   const uiScale = Number((0.76 + ((state.readSize - 16) / 12) * 0.44).toFixed(3));
+  const isDark = state.theme === 'dark';
   document.documentElement.setAttribute('data-theme', state.theme);
   document.documentElement.style.setProperty('--read-size', `${state.readSize}px`);
   document.documentElement.style.setProperty('--ui-scale', String(uiScale));
-  if (els.btnTheme) els.btnTheme.textContent = state.theme === 'dark' ? 'نهاري' : 'ليلي';
+  if (els.btnTheme) {
+    els.btnTheme.textContent = isDark ? 'نهاري' : 'ليلي';
+    els.btnTheme.setAttribute('aria-pressed', String(isDark));
+  }
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', isDark ? '#12141E' : '#F7F2E4');
   if (els.scopePanel && !els.scopePanel.hidden) updateScopePanelMaxHeight();
 }
 
@@ -1422,17 +1425,6 @@ function renderActiveFilters() {
         },
       });
     }
-  } else if (state.scopeMode === 'domain' && state.specialization === '') {
-    chips.push({
-      label: 'المصدر: المكتبة الشاملة فقط',
-      clear: () => {
-        state.specialization = DEFAULT_SPECIALIZATION;
-        state.explicitShamelaDefault = false;
-        els.specializationSelect.value = DEFAULT_SPECIALIZATION;
-        savePrefs();
-        renderDomainSummary();
-      },
-    });
   }
 
   if (caps.shamelaCategories && opts.category_ids.length) {
@@ -2253,7 +2245,7 @@ function configureReaderTabsForMode(mode) {
   if (els.readerLocalOcrTab) els.readerLocalOcrTab.hidden = true;
   if (els.readerLocalOcrPanel) els.readerLocalOcrPanel.hidden = true;
   if (els.readerPageScanLink) els.readerPageScanLink.hidden = true;
-  els.readerExternalLink.textContent = isShamela ? 'فتح في shamela.ws' : 'فتح رابط المصدر';
+  els.readerExternalLink.textContent = 'فتح رابط المصدر';
 }
 
 function switchReaderTab(tab) {
@@ -2517,7 +2509,7 @@ function friendlyErrorMessage(rawMsg) {
       const parsed = JSON.parse(msg);
       if (String(parsed.error || '').toLowerCase() === 'busy' || /workers are busy/i.test(String(parsed.message || ''))) {
         const secs = Math.min(Math.max(Number(parsed.details?.retry_after_seconds || 4) || 4, 1), 10);
-        return `خادم البحث في المكتبة الشاملة مزدحم حاليًا (ضغط مؤقت). انتظر قرابة ${secs} ثوانٍ ثم أعد المحاولة.`;
+        return `أحد خوادم المصادر مزدحم حاليًا (ضغط مؤقت). انتظر قرابة ${secs} ثوانٍ ثم أعد المحاولة.`;
       }
       if (parsed.message) return 'تعذّر إتمام الطلب حاليًا؛ أعد المحاولة بعد قليل.';
     } catch {}
@@ -2579,7 +2571,7 @@ async function openReader({ book_id, page_id, title = '', author = '', citation 
   els.readerFootnotes.textContent = '';
   els.readerFootnotesTab.textContent = 'حاشية المحقق';
   if (els.btnReaderMore) els.btnReaderMore.hidden = true;
-  els.readerLoadingText.textContent = 'يفتح الصفحة من المكتبة الشاملة…';
+  els.readerLoadingText.textContent = 'يفتح الصفحة من المصدر…';
   els.readerLoading.hidden = false;
   els.btnPrevPage.disabled = true;
   els.btnNextPage.disabled = true;
@@ -3357,10 +3349,6 @@ async function initBootData() {
       : `${sp.code} — ${sp.nameAr}`;
     els.specializationSelect.appendChild(opt);
   }
-  const shamelaOnlyOpt = document.createElement('option');
-  shamelaOnlyOpt.value = '';
-  shamelaOnlyOpt.textContent = 'المكتبة الشاملة فقط (تراث ونصوص عربية)';
-  els.specializationSelect.appendChild(shamelaOnlyOpt);
 
   let prefsMigrated = false;
   if (state.specialization) {
@@ -3374,8 +3362,9 @@ async function initBootData() {
       state.explicitShamelaDefault = false;
       prefsMigrated = true;
     }
-  } else if (!state.explicitShamelaDefault) {
+  } else {
     state.specialization = DEFAULT_SPECIALIZATION;
+    state.explicitShamelaDefault = false;
     prefsMigrated = true;
   }
   els.specializationSelect.value = state.specialization;
@@ -3436,6 +3425,7 @@ function wireEvents() {
   els.btnZen.addEventListener('click', () => {
     const active = els.appShell.classList.toggle('zen-mode');
     els.btnZen.textContent = active ? 'عادي' : 'تركيز';
+    els.btnZen.setAttribute('aria-pressed', String(active));
   });
   els.btnTheme.addEventListener('click', () => {
     state.theme = state.theme === 'light' ? 'dark' : 'light';

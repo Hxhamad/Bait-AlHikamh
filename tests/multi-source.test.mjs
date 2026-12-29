@@ -1619,7 +1619,7 @@ test('meta: health, 5-step tool loop, and translation obey Meta Chat Completions
   assert.equal(lastTranslateBody.max_completion_tokens, 8192);
 });
 
-test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped asset version rules', async () => {
+test('public/ strictly obeys Illuminated Shamsa theme, strict CSP/no-inline-style, non-Shamela-centric copy, and bumped asset version rules', async () => {
   const [html, css, js] = await Promise.all([
     readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
@@ -1627,20 +1627,34 @@ test('public/ strictly obeys text-only, two-color, zero-inline-style, and bumped
   ]);
 
   for (const [name, content] of [['index.html', html], ['styles.css', css], ['app.js', js]]) {
-    assert.doesNotMatch(content, /<svg\b/i, `${name} must contain zero <svg>`);
     assert.doesNotMatch(content, /<img\b/i, `${name} must contain zero <img>`);
     assert.doesNotMatch(content, /rel=["']icon["']/i, `${name} must contain zero favicons`);
     assert.doesNotMatch(content, /\bstyle\s*=/i, `${name} must contain zero inline style=`);
     assert.doesNotMatch(content, /[✓●▾↗]/, `${name} must contain zero forbidden Unicode icon glyphs`);
   }
+  assert.doesNotMatch(css, /<svg\b/i, 'styles.css must contain zero <svg>');
+  assert.doesNotMatch(js, /<svg\b/i, 'app.js must contain zero <svg>');
+  const htmlSvgs = html.match(/<svg\b[^>]*>/gi) || [];
+  assert.equal(htmlSvgs.length, 2, `index.html should contain only the 2 decorative Shamsa SVGs (medallion + divider), found ${htmlSvgs.length}`);
+  for (const tag of htmlSvgs) {
+    assert.match(tag, /aria-hidden="true"/, 'every decorative Shamsa SVG must declare aria-hidden="true"');
+  }
+  assert.doesNotMatch(html, /orn-frieze/, 'horizontal frieze strips must remain removed');
 
+  const expectedHex = [
+    '#12141E', '#18171C', '#191C2B', '#1F3D73', '#494754', '#82ADE8',
+    '#875F16', '#BFB8C9', '#DFB45A', '#EFE8D5', '#F2ECDC', '#F7F2E4',
+  ];
   const hexColors = [...new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((c) => c.toUpperCase()))];
-  assert.deepEqual(hexColors.sort(), ['#151412', '#F4EFE3'], `styles.css must use strictly #F4EFE3 and #151412, found: ${hexColors.join(', ')}`);
+  assert.deepEqual(hexColors.sort(), expectedHex, `styles.css must use strictly the curated Illuminated Shamsa palette, found: ${hexColors.join(', ')}`);
 
-  assert.match(html, /\/styles\.css\?v=20270120/);
-  assert.match(html, /\/app\.js\?v=20270120/);
+  assert.match(html, /<html lang="ar" dir="rtl" data-theme="dark">/);
+  assert.match(html, /\/styles\.css\?v=20270123/);
+  assert.match(html, /\/app\.js\?v=20270123/);
   assert.match(css, /\.ev-depth-badge\b/);
   assert.match(js, /function getContentDepthLabel\(/);
+  assert.doesNotMatch(js, /المكتبة الشاملة فقط/, 'standalone Shamela-only dropdown option must remain removed');
+  assert.doesNotMatch(getSmallTalkReply('من أنت؟') || '', /الشاملة/, 'self-introduction reply must not center Al-Maktaba Al-Shamela');
 
   // UI generalization, footnote labels, capability-driven filters, and --ui-scale invariants
   assert.match(html, /حاشية المحقق/);

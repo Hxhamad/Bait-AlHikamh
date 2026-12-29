@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="ar" dir="rtl" data-theme="light">
+<html lang="ar" dir="rtl" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#12141E" />
     <title>بيت الحكمة — وكيل البحث الأكاديمي العربي الموثّق</title>
     <meta
       name="description"
@@ -14,13 +15,13 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20270120" />
+    <link rel="stylesheet" href="/styles.css?v=20270123" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
 
     <div class="app-shell" id="appShell">
-      <!-- Top Minimal Text-Only Header -->
+      <!-- Top Header -->
       <header class="topbar" id="topbar">
         <div class="topbar-group topbar-brand">
           <button
@@ -62,6 +63,7 @@
             id="btnZen"
             title="وضع القراءة الهادئة"
             aria-label="تبديل وضع القراءة الهادئة"
+            aria-pressed="false"
           >تركيز</button>
           <button
             type="button"
@@ -69,10 +71,11 @@
             id="btnTheme"
             title="تبديل السمة اللونية"
             aria-label="تبديل السمة اللونية"
-          >ليلي</button>
+            aria-pressed="true"
+          >نهاري</button>
           <button
             type="button"
-            class="btn btn-primary btn-sm topbar-cta"
+            class="btn btn-secondary btn-sm topbar-cta"
             id="btnNewChat"
             title="بدء جلسة بحث جديدة"
           >بحث جديد</button>
@@ -100,7 +103,18 @@
             <!-- Landing Hero & Quick Search Grid -->
             <div class="welcome-view" id="welcomeView">
               <section class="hero-section" aria-labelledby="heroHeading">
-                <span class="hero-eyebrow">بحث أكاديمي عربي موثّق · للقراءة فقط</span>
+                <!-- Illuminated 16-Ray Shamsa Medallion -->
+                <div class="orn-emblem-wrap" aria-hidden="true">
+                  <svg class="orn-emblem" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+                    <polygon points="50.00,4.00 57.02,14.69 67.60,7.50 70.00,20.07 82.53,17.47 79.93,30.00 92.50,32.40 85.31,42.98 96.00,50.00 85.31,57.02 92.50,67.60 79.93,70.00 82.53,82.53 70.00,79.93 67.60,92.50 57.02,85.31 50.00,96.00 42.98,85.31 32.40,92.50 30.00,79.93 17.47,82.53 20.07,70.00 7.50,67.60 14.69,57.02 4.00,50.00 14.69,42.98 7.50,32.40 20.07,30.00 17.47,17.47 30.00,20.07 32.40,7.50 42.98,14.69" class="orn-f1-soft orn-p1" stroke-width="1.1" />
+                    <circle cx="50" cy="50" r="35" class="orn-f2-soft orn-p2" stroke-width="1.2" />
+                    <path d="M50.0,34.0 Q46.3,23.8 50.0,16.0 Q53.7,23.8 50.0,34.0 M56.1,35.2 Q56.6,24.4 63.0,18.6 Q63.4,27.2 56.1,35.2 M61.3,38.7 Q65.9,28.9 74.0,26.0 Q71.1,34.1 61.3,38.7 M64.8,43.9 Q72.8,36.6 81.4,37.0 Q75.6,43.4 64.8,43.9 M66.0,50.0 Q76.2,46.3 84.0,50.0 Q76.2,53.7 66.0,50.0 M64.8,56.1 Q75.6,56.6 81.4,63.0 Q72.8,63.4 64.8,56.1 M61.3,61.3 Q71.1,65.9 74.0,74.0 Q65.9,71.1 61.3,61.3 M56.1,64.8 Q63.4,72.8 63.0,81.4 Q56.6,75.6 56.1,64.8 M50.0,66.0 Q53.7,76.2 50.0,84.0 Q46.3,76.2 50.0,66.0 M43.9,64.8 Q43.4,75.6 37.0,81.4 Q36.6,72.8 43.9,64.8 M38.7,61.3 Q34.1,71.1 26.0,74.0 Q28.9,65.9 38.7,61.3 M35.2,56.1 Q27.2,63.4 18.6,63.0 Q24.4,56.6 35.2,56.1 M34.0,50.0 Q23.8,53.7 16.0,50.0 Q23.8,46.3 34.0,50.0 M35.2,43.9 Q24.4,43.4 18.6,37.0 Q27.2,36.6 35.2,43.9 M38.7,38.7 Q28.9,34.1 26.0,26.0 Q34.1,28.9 38.7,38.7 M43.9,35.2 Q36.6,27.2 37.0,18.6 Q43.4,24.4 43.9,35.2" class="orn-p1" stroke-width="1" />
+                    <polygon points="50.00,28.00 54.21,39.84 65.56,34.44 60.16,45.79 72.00,50.00 60.16,54.21 65.56,65.56 54.21,60.16 50.00,72.00 45.79,60.16 34.44,65.56 39.84,54.21 28.00,50.00 39.84,45.79 34.44,34.44 45.79,39.84" class="orn-paper orn-p1" stroke-width="1.2" />
+                    <circle cx="50" cy="50" r="8" class="orn-f1" />
+                    <circle cx="50" cy="50" r="3.5" class="orn-paper" />
+                  </svg>
+                </div>
+
                 <h1 class="welcome-title" id="heroHeading">ابحث في العلوم والمعرفة العربية والعالمية بثقةٍ وهدوء</h1>
                 <p class="welcome-subtitle">
                   اسأل بالعربية عبر <strong>١٠ محاور بحثية أكاديمية</strong> أو كوّن <strong>هيكل خوادم مخصّصًا</strong> من ٢٨ قاعدة بيانات ومكتبة معرفية مفتوحة، مع تحقق حتمي من الإحالات ومقابلة النص الأصلي بالترجمة.
@@ -111,6 +125,13 @@
                   <span id="welcomeLlmState">مربوط بمصادر المعرفة المفتوحة</span>
                 </div>
               </section>
+
+              <div class="orn-divider" aria-hidden="true">
+                <svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+                  <polygon points="20.00,4.00 22.15,9.21 26.12,5.22 26.11,10.85 31.31,8.69 29.15,13.89 34.78,13.88 30.79,17.85 36.00,20.00 30.79,22.15 34.78,26.12 29.15,26.11 31.31,31.31 26.11,29.15 26.12,34.78 22.15,30.79 20.00,36.00 17.85,30.79 13.88,34.78 13.89,29.15 8.69,31.31 10.85,26.11 5.22,26.12 9.21,22.15 4.00,20.00 9.21,17.85 5.22,13.88 10.85,13.89 8.69,8.69 13.89,10.85 13.88,5.22 17.85,9.21" class="orn-f1-soft orn-p1" stroke-width="1" />
+                  <circle cx="20" cy="20" r="4.5" class="orn-f2" />
+                </svg>
+              </div>
 
               <section class="suggestions-section" id="suggestionsSection" aria-labelledby="suggestionsHeading">
                 <div class="section-head">
@@ -140,11 +161,11 @@
                     <span class="suggestion-text">الثقوب البيضاء والانتقال الكمومي</span>
                   </button>
 
-                  <button type="button" class="suggestion-row" data-prompt="الضرورات تبيح المحظورات" data-specialization="hub-sharia">
+                  <button type="button" class="suggestion-row" data-prompt="إسهام بيت الحكمة في بغداد في حركة الترجمة والعلوم التجريبية" data-specialization="hub-languages-history">
                     <span class="suggestion-top">
-                      <span class="suggestion-label">الشريعة والدراسات الإسلامية والقرآن</span>
+                      <span class="suggestion-label">اللغات والآداب والتاريخ والتراث</span>
                     </span>
-                    <span class="suggestion-text">«الضرورات تبيح المحظورات»</span>
+                    <span class="suggestion-text">إسهام بيت الحكمة في بغداد في الترجمة والعلوم</span>
                   </button>
                 </div>
               </section>
@@ -168,7 +189,7 @@
             <!-- Active Messages Stream -->
             <div class="messages-stream" id="messagesStream" hidden></div>
 
-            <!-- Text-Only Editorial Footer -->
+            <!-- Editorial Footer -->
             <footer class="site-footer" id="siteFooter">
               <div class="footer-brand">
                 <span class="footer-title">بيت الحكمة</span>
@@ -273,7 +294,7 @@
                         id="customStackNameInput"
                         type="text"
                         maxlength="48"
-                        placeholder="اسم الهيكل (مثل: الفقه الطبي)"
+                        placeholder="اسم الهيكل (مثل: الذكاء الاصطناعي الطبي)"
                         aria-label="اسم هيكل الخوادم المخصّص"
                       />
                       <button type="button" class="btn btn-secondary btn-sm" id="btnSaveStack">حفظ الهيكل</button>
@@ -284,7 +305,7 @@
                   <!-- Shared Capability-Driven Filter Fields -->
                   <div class="scope-grid scope-fields-section" id="scopeFields">
                     <div class="scope-field" id="categoryField" hidden>
-                      <label for="categorySelect" id="categoryLabel">القسم العلمي في الشاملة (٤٠ قسمًا)</label>
+                      <label for="categorySelect" id="categoryLabel">تصنيف المصادر التراثية (٤٠ قسمًا)</label>
                       <select id="categorySelect">
                         <option value="">جميع الأقسام (٤٠ قسمًا)</option>
                       </select>
@@ -475,6 +496,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20270120"></script>
+    <script type="module" src="/app.js?v=20270123"></script>
   </body>
 </html>
