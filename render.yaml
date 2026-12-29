@@ -31,8 +31,10 @@ services:
       - key: OCR_THREADS
         value: "1"
       - key: OPENALEX_API_KEY
-        value: ""
+        sync: false
+      - key: CORE_API_KEY
+        sync: false
       - key: NCBI_API_KEY
-        value: ""
+        sync: false
       - key: CROSSREF_MAILTO
         value: ""
