@@ -10,9 +10,10 @@ import {
   waitForUpstreamRetry,
 } from '../core/http-utils.mjs';
 import { DOI_RE, formatAuthors, makeEvidenceItem, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
-import { extractArxivHtmlFullText, resolveFullTextByDoi } from './fulltext-kit.mjs';
+import { extractArxivHtmlFullText, extractJatsFullText, isAllowedArxivHtmlUrl, resolveFullTextByDoi } from './fulltext-kit.mjs';
 
 export const ARXIV_MIN_INTERVAL_MS = 3_000;
+export const ARXIV_API_DEFAULT_URL = 'https://export.arxiv.org/api/query';
 
 const ARXIV_ID_RE = /^(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
 const ARXIV_URL_RE = /^https:\/\/arxiv\.org\/abs\/(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
@@ -22,10 +23,33 @@ const PUBCHEM_URL_RE = /^https:\/\/pubchem\.ncbi\.nlm\.nih\.gov\/compound\/\d+$/
 const GBIF_URL_RE = /^https:\/\/www\.gbif\.org\/species\/\d+$/;
 const USGS_URL_RE = /^https:\/\/pubs\.usgs\.gov\/publication\/[A-Za-z0-9._-]+$/;
 
-function isAllowedArxivHtmlUrl(urlStr) {
-  const override = (process.env.ARXIV_HTML_URL || '').trim().replace(/\/$/, '');
-  if (override && String(urlStr || '').startsWith(`${override}/`)) return true;
-  return /^https:\/\/(?:arxiv|browse\.arxiv)\.org\/html\/[^\s<>"]+$/.test(String(urlStr || ''));
+function isAllowedUsgsXmlUrl(urlStr) {
+  const candidate = String(urlStr || '').trim();
+  if (!candidate) return false;
+  const override = (process.env.USGS_XML_URL || '').trim().replace(/\/$/, '');
+  if (override && candidate.startsWith(`${override}/`)) return true;
+  try {
+    const u = new URL(candidate);
+    return u.protocol === 'https:'
+      && !u.username
+      && !u.password
+      && u.hostname.toLowerCase() === 'pubs.usgs.gov'
+      && /\.xml$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function findUsgsPublicationXmlUrl(links) {
+  if (!Array.isArray(links)) return '';
+  for (const link of links) {
+    const rawUrl = String(link?.url || '').trim().replace(/^http:\/\/pubs\.usgs\.gov\//i, 'https://pubs.usgs.gov/');
+    const typeText = String(link?.type?.text || '').trim();
+    if (isAllowedUsgsXmlUrl(rawUrl) && (/xml/i.test(typeText) || /\.xml$/i.test(rawUrl))) {
+      return rawUrl;
+    }
+  }
+  return '';
 }
 
 const ARXIV_STOPWORDS = new Set([
@@ -115,7 +139,7 @@ export const arxivConnector = {
   supportedFilters: ['difficulty', 'author', 'work'],
   systemGuidance: 'لـ arXiv: مسودات بحثية أولية (Preprints) وليست بالضرورة محكّمة؛ استخدم academic_open لجلب النص الكامل HTML عند توفره واذكر معرّف arXiv.',
   async search({ query, limit = 5, filters = {}, signal, cache }) {
-    const base = resolveConnectorBaseUrl('ARXIV_API_URL', 'https://arxiv.org/api/query');
+    const base = resolveConnectorBaseUrl('ARXIV_API_URL', ARXIV_API_DEFAULT_URL);
     const queryExpr = buildArxivSearchExpr(query);
     if (!queryExpr) return { items: [], totalHits: 0, cached: false, latencyMs: 0 };
     const catExpr = filters.arxivCategory ? ` AND (${filters.arxivCategory})` : '';
@@ -159,7 +183,7 @@ export const arxivConnector = {
     if (!ARXIV_ID_RE.test(arxivId)) {
       throw Object.assign(new Error('معرّف arXiv غير صالح.'), { status: 400 });
     }
-    const apiBase = resolveConnectorBaseUrl('ARXIV_API_URL', 'https://arxiv.org/api/query');
+    const apiBase = resolveConnectorBaseUrl('ARXIV_API_URL', ARXIV_API_DEFAULT_URL);
     const htmlBase = resolveConnectorBaseUrl('ARXIV_HTML_URL', 'https://arxiv.org/html');
     return withConnectorResilience({
       id: 'arxiv',
@@ -192,7 +216,7 @@ export const arxivConnector = {
         if (!fullText) {
           const baseArxivId = arxivId.replace(/v\d+$/i, '');
           if (/^\d{4}\.\d{4,5}$/.test(baseArxivId)) {
-            const resolved = await resolveFullTextByDoi(`10.48550/arXiv.${baseArxivId}`, { cache, signal }).catch((err) => {
+            const resolved = await resolveFullTextByDoi(`10.48550/arXiv.${baseArxivId}`, { cache, signal, skipArxivHtml: true }).catch((err) => {
               if (signal?.aborted) throw err;
               return { found: false };
             });
@@ -371,6 +395,8 @@ export const nvdConnector = {
 
 function doiFullTextNote(resolved) {
   if (resolved?.found) {
+    if (resolved.fullTextSource === 'usgs_bits_xml') return 'نص كامل مفتوح الوصول مستخرج من ملف XML الرسمي (BITS) لمنشور المسح الجيولوجي الأمريكي USGS.';
+    if (resolved.fullTextSource === 'arxiv_html') return 'نص كامل مفتوح الوصول مسترجع من نسخة arXiv HTML الرسمية بالاعتماد على معرّف DOI.';
     if (resolved.fullTextSource === 'pmc_jats') return 'نص كامل مفتوح الوصول مسترجع عبر NCBI PMC بالاعتماد على معرّف DOI.';
     if (resolved.fullTextSource === 'openalex_tei') return 'نص كامل مفتوح الوصول مسترجع عبر OpenAlex TEI XML بالاعتماد على معرّف DOI.';
     if (resolved.fullTextSource === 'core_fulltext') return 'نص كامل مفتوح الوصول مسترجع عبر CORE بالاعتماد على معرّف DOI.';
@@ -748,6 +774,7 @@ export const usgsConnector = {
         const items = rows.map((r) => {
           const indexId = String(r.indexId || r.id || '').trim();
           const doi = normalizeDoi(r.doi);
+          const xmlUrl = findUsgsPublicationXmlUrl(r.links);
           const url = doi ? `https://doi.org/${doi}` : (/^[A-Za-z0-9._-]+$/.test(indexId) ? `https://pubs.usgs.gov/publication/${indexId}` : null);
           const title = stripHtmlAndXml(r.title || r.text || indexId);
           const abstract = stripHtmlAndXml(r.docAbstract || '');
@@ -764,9 +791,9 @@ export const usgsConnector = {
             lang: 'en',
             text: (abstract || `${title}${year ? ` (${year})` : ''}.`).slice(0, 1400),
             openAccess: true,
-            canOpenFull: Boolean(doi),
+            canOpenFull: Boolean(doi || xmlUrl),
             contentDepth: 'abstract_only',
-            identifiers: { indexId, doi },
+            identifiers: { indexId, doi, ...(xmlUrl ? { xmlUrl } : {}) },
             citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
           });
         });
@@ -807,11 +834,32 @@ export const usgsConnector = {
         }
         const indexId = String(r?.indexId || r?.id || (directDoi ? '' : cleanId)).trim();
         const doi = directDoi || normalizeDoi(r?.doi);
+        const xmlUrl = findUsgsPublicationXmlUrl(r?.links);
         const url = doi ? `https://doi.org/${doi}` : (/^[A-Za-z0-9._-]+$/.test(indexId) ? `https://pubs.usgs.gov/publication/${indexId}` : null);
         const title = stripHtmlAndXml(r?.title || r?.text || directDoi || cleanId);
         const abstract = stripHtmlAndXml(r?.docAbstract || '');
         const year = String(r?.publicationYear || '');
-        const resolved = doi ? await resolveFullTextByDoi(doi, { cache, signal }) : { found: false };
+        let resolved = { found: false };
+        if (xmlUrl) {
+          try {
+            const { text: xml } = await fetchTextWithAllowedHosts(
+              xmlUrl,
+              isAllowedUsgsXmlUrl,
+              {},
+              { label: 'USGS XML', signal, timeoutMs: 14_000, maxBytes: 1_800_000 }
+            );
+            const parsed = extractJatsFullText(xml, { maxChars: 12_000 });
+            if (parsed.text && parsed.text.length >= 200) {
+              resolved = { found: true, text: parsed.text, fullTextSource: 'usgs_bits_xml' };
+            }
+          } catch (err) {
+            if (signal?.aborted) throw err;
+            if (err?.code === 'DISALLOWED_REDIRECT' || err?.code === 'DISALLOWED_HOST') throw err;
+          }
+        }
+        if (!resolved.found && doi) {
+          resolved = await resolveFullTextByDoi(doi, { cache, signal });
+        }
         const bodyText = resolved?.found ? resolved.text : (abstract || `${title}${year ? ` (${year})` : ''}.`);
         return {
           id: `usgs:${indexId || cleanId}`,
@@ -829,7 +877,7 @@ export const usgsConnector = {
           contentDepth: resolved?.found ? 'full_text' : 'abstract_only',
           ...(resolved?.found ? { fullTextSource: resolved.fullTextSource } : {}),
           footnotes: doiFullTextNote(resolved),
-          metadata: { indexId, doi },
+          metadata: { indexId, doi, ...(xmlUrl ? { xmlUrl } : {}) },
           citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)}${year ? ` (${year})` : ''}`, url, [USGS_URL_RE, DOI_RE]),
         };
       },

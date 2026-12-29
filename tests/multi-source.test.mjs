@@ -32,7 +32,7 @@ import {
   LEGACY_SPECIALIZATION_ALIASES,
 } from '../src/domains/isced.mjs';
 import { runHybridAgent } from '../src/agent/research-agent.mjs';
-import { doajConnector, halConnector, openaireConnector, wikibooksConnector, wikisourceArConnector, wikisourceEnConnector } from '../src/servers/academic-backbone.mjs';
+import { doajConnector, halConnector, openaireConnector, wikibooksConnector, wikipediaConnector, wikisourceArConnector, wikisourceEnConnector } from '../src/servers/academic-backbone.mjs';
 import { gutenbergConnector, internetArchiveConnector, turathConnector } from '../src/servers/book-connectors.mjs';
 import { libretextsConnector, openstaxConnector } from '../src/servers/textbook-connectors.mjs';
 import { resetConnectorResilience, withConnectorResilience } from '../src/servers/connector-kit.mjs';
@@ -56,7 +56,7 @@ import {
 import { europepmcConnector, openfdaConnector } from '../src/servers/health-connectors.mjs';
 import { worldbankConnector } from '../src/servers/humanities-social.mjs';
 import { normalizeFindResponse } from '../src/servers/shamela.mjs';
-import { ARXIV_MIN_INTERVAL_MS, arxivConnector, nvdConnector, ostiConnector, pubchemConnector, usgsConnector } from '../src/servers/stem-connectors.mjs';
+import { ARXIV_API_DEFAULT_URL, ARXIV_MIN_INTERVAL_MS, arxivConnector, nvdConnector, ostiConnector, pubchemConnector, usgsConnector } from '../src/servers/stem-connectors.mjs';
 
 const host = '127.0.0.1';
 const timeoutMs = 10_000;
@@ -2585,11 +2585,13 @@ test('book and textbook connectors: Gutenberg, Wikimedia parse fallback, Wikiboo
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
 
-    // LibreTexts catalog + TOC + chapter HTML
-    if (u.startsWith(`${localBase}/lt/api/v1/commons/catalog`)) {
+    // LibreTexts books-v2 search + TOC + chapter HTML
+    if (u.startsWith(`${localBase}/lt/api/v1/search/books-v2`)) {
+      assert.match(u, /searchQuery=/);
       return new Response(JSON.stringify({
-        numTotal: 1,
-        books: [{ bookID: 'chem-177334', title: 'Introductory Chemistry', author: 'Libre Author', library: 'chem', course: 'Chem 101' }],
+        err: false,
+        numResults: 1,
+        results: [{ bookID: 'chem-177334', title: 'Introductory Chemistry', author: 'Libre Author', library: 'chem', course: 'Chem 101' }],
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (u === `${localBase}/lt/api/v1/commons/book/chem-177334/toc`) {
@@ -4253,5 +4255,189 @@ test('SSRF DNS guard: blocks private/loopback/IPv6-mapped DNS answers on initial
     );
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test('full-text & connector reliability fixes: export.arxiv.org default, arXiv HTML via DOI/OpenAIRE/HAL, Wikimedia full extract/redirects/Arabic poetry, and USGS BITS XML', async () => {
+  // 1. arXiv API default must use export.arxiv.org over HTTPS (arxiv.org/api/query redirects to http://)
+  assert.equal(ARXIV_API_DEFAULT_URL, 'https://export.arxiv.org/api/query');
+
+  // 2. Arabic Wikisource .abyat-wrapper poetry and .poem blocks extract full verses
+  const poemHtml = `
+    <div class="wst-header">Header chrome</div>
+    <p><b>تنبأ المتنبي فيكم عصرا</b></p>
+    <div class="abyat-wrapper">
+      <div class="abyat-sdr">تنبّأَ المتنبي فيكمُ عصرا</div>
+      <div class="abyat-ajz">ولو رأى رأيكم في شعرِه كفَرا</div>
+      <div class="abyat-sdr">مهْلاً فلا المتنبّي بالنبيّ ولا</div>
+      <div class="abyat-ajz">أعدّوا أمثالهُ في شعرهِ السورا</div>
+    </div>
+    <div class="poem"><p>سطر أول من القصيدة<br />سطر ثانٍ من القصيدة</p></div>
+  `;
+  const extractedPoem = extractWikimediaParsedHtmlText(poemHtml);
+  assert.match(extractedPoem, /تنبّأَ المتنبي فيكمُ عصرا — ولو رأى رأيكم في شعرِه كفَرا/);
+  assert.match(extractedPoem, /مهْلاً فلا المتنبّي بالنبيّ ولا — أعدّوا أمثالهُ في شعرهِ السورا/);
+  assert.match(extractedPoem, /سطر أول من القصيدة\n\nسطر ثانٍ من القصيدة/);
+  assert.doesNotMatch(extractedPoem, /Header chrome/);
+
+  // 3. NISO BITS book XML extraction (used by USGS Publication XML)
+  const bitsXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <book>
+      <book-meta>
+        <book-title-group><book-title>San Andreas Fault Data Report</book-title></book-title-group>
+        <publisher><publisher-name>U.S. Geological Survey</publisher-name></publisher>
+        <pub-date><year>2025</year></pub-date>
+      </book-meta>
+      <book-body>
+        <book-part>
+          <body>
+            <sec>
+              <title>Introduction</title>
+              <p>${'This USGS report maps sheared melange and intact rock along the San Andreas fault system in northern California. '.repeat(4)}</p>
+            </sec>
+          </body>
+        </book-part>
+      </book-body>
+    </book>`;
+  const bitsParsed = extractJatsFullText(bitsXml);
+  assert.equal(bitsParsed.title, 'San Andreas Fault Data Report');
+  assert.equal(bitsParsed.year, '2025');
+  assert.equal(bitsParsed.venue, 'U.S. Geological Survey');
+  assert.match(bitsParsed.text, /## Introduction/);
+  assert.match(bitsParsed.text, /San Andreas fault system/);
+
+  // 4. End-to-end mocked connector checks: Wikimedia (no exchars, redirects=1), HAL/OpenAIRE arXiv HTML, USGS BITS XML
+  resetConnectorResilience();
+  const origFetch = globalThis.fetch;
+  const localBase = 'https://local.test';
+  const cache = createLruCache(100);
+  const envBackup = {};
+  const setEnv = (k, v) => { envBackup[k] = process.env[k]; process.env[k] = v; };
+  setEnv('ARXIV_HTML_URL', `${localBase}/arxiv-html`);
+  setEnv('OPENAIRE_API_URL', `${localBase}/openaire`);
+  setEnv('HAL_API_URL', `${localBase}/hal`);
+  setEnv('WIKIPEDIA_EN_API_URL', `${localBase}/enwiki`);
+  setEnv('USGS_API_URL', `${localBase}/usgs/publication/`);
+  setEnv('USGS_XML_URL', `${localBase}/usgs-xml`);
+
+  const longArxivHtml = `<html><body><article><div class="ltx_abstract">Abstract: Scaled dot-product attention.</div>
+    <h2 class="ltx_title">1 Introduction</h2>
+    <p class="ltx_p">${'Self-attention computes pairwise token compatibility using query, key, and value projections across sequence positions. '.repeat(8)}</p>
+  </article></body></html>`;
+  const longWikiExtract = `Transformer architecture overview.\n\n## Architecture\n\n${'Multi-head self-attention allows the model to jointly attend to information from different representation subspaces. '.repeat(130)}`;
+  const seenUrls = [];
+
+  try {
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      seenUrls.push(u);
+      if (u === `${localBase}/arxiv-html/2410.08243`) {
+        return new Response(longArxivHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+      }
+      if (u.startsWith(`${localBase}/hal/search/`)) {
+        return new Response(JSON.stringify({
+          response: {
+            numFound: 1,
+            docs: [{
+              docid: '999',
+              halId_s: 'hal-04584517',
+              title_s: ['Self-Attention Mechanism in Multimodal Context'],
+              authFullName_s: ['Cyrile Delestre'],
+              abstract_s: ['Short HAL abstract.'],
+              uri_s: 'https://hal.science/hal-04584517v2',
+              producedDateY_i: 2024,
+              arxivId_s: '2410.08243',
+            }],
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u.startsWith(`${localBase}/openaire/graph/v2/researchProducts`)) {
+        return new Response(JSON.stringify({
+          header: { numFound: 1 },
+          results: [{
+            id: 'doi_dedup___::test-arxiv-1',
+            mainTitle: 'Multimodal Self-Attention Study',
+            descriptions: ['Short OpenAIRE abstract.'],
+            publicationDate: '2024-10-10',
+            pids: [
+              { scheme: 'doi', value: '10.48550/arxiv.2410.08243' },
+              { scheme: 'arXiv', value: '2410.08243' },
+            ],
+            authors: [{ fullName: 'Cyrile Delestre' }],
+          }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u.startsWith(`${localBase}/enwiki`)) {
+        assert.doesNotMatch(u, /exchars=/, 'MediaWiki open() must not send exchars=10000 which clamps to 1200 chars');
+        assert.match(u, /redirects=1/, 'MediaWiki open() must follow page redirects');
+        return new Response(JSON.stringify({
+          query: {
+            pages: {
+              61603971: {
+                pageid: 61603971,
+                title: 'Transformer (deep learning)',
+                fullurl: 'https://en.wikipedia.org/wiki/Transformer_(deep_learning)',
+                extract: longWikiExtract,
+              },
+            },
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u === `${localBase}/usgs/publication/dr1233`) {
+        return new Response(JSON.stringify({
+          indexId: 'dr1233',
+          title: 'San Andreas Fault Data Report',
+          publicationYear: '2025',
+          docAbstract: 'Short USGS abstract.',
+          links: [
+            { type: { text: 'Publication XML' }, url: `${localBase}/usgs-xml/dr1233.XML` },
+            { type: { text: 'Publication XML' }, url: 'https://evil.example/payload.xml' },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u === `${localBase}/usgs-xml/dr1233.XML`) {
+        return new Response(bitsXml, { status: 200, headers: { 'Content-Type': 'application/xml' } });
+      }
+      return new Response('Not found', { status: 404 });
+    };
+
+    // 4a. resolveFullTextByDoi resolves 10.48550/arXiv.* via arXiv HTML
+    const doiResolved = await resolveFullTextByDoi('10.48550/arXiv.2410.08243', { cache });
+    assert.equal(doiResolved.found, true);
+    assert.equal(doiResolved.fullTextSource, 'arxiv_html');
+    assert.match(doiResolved.text, /Self-attention computes pairwise token compatibility/);
+
+    // 4b. HAL exposes arxivId_s (canOpenFull: true even without DOI) and opens full arXiv HTML
+    const halSearch = await halConnector.search({ query: 'self-attention', limit: 2, cache });
+    assert.equal(halSearch.items[0].canOpenFull, true);
+    assert.equal(halSearch.items[0].identifiers.arxivId, '2410.08243');
+    const halOpen = await halConnector.open({ id: 'hal-04584517', cache });
+    assert.equal(halOpen.record.contentDepth, 'full_text');
+    assert.equal(halOpen.record.fullTextSource, 'arxiv_html');
+
+    // 4c. OpenAIRE extracts arXiv PID and opens full arXiv HTML
+    const oaOpen = await openaireConnector.open({ id: 'doi_dedup___::test-arxiv-1', cache });
+    assert.equal(oaOpen.record.contentDepth, 'full_text');
+    assert.equal(oaOpen.record.fullTextSource, 'arxiv_html');
+
+    // 4d. Wikipedia returns > 1200 chars (no exchars clamp) and follows redirected pageid
+    const wikiOpen = await wikipediaConnector.open({ id: 'en:999999', query: 'multi-head self-attention', cache });
+    assert.equal(wikiOpen.record.contentDepth, 'full_text');
+    assert.ok(wikiOpen.record.text.length > 5_000, `expected >5000 chars from full extract, got ${wikiOpen.record.text.length}`);
+    assert.ok(wikiOpen.record.text.length <= 12_005);
+    assert.equal(wikiOpen.record.metadata.pageid, 61603971);
+
+    // 4e. USGS opens Publication XML (BITS) full text while ignoring untrusted XML hosts
+    const usgsOpen = await usgsConnector.open({ id: 'dr1233', cache });
+    assert.equal(usgsOpen.record.contentDepth, 'full_text');
+    assert.equal(usgsOpen.record.fullTextSource, 'usgs_bits_xml');
+    assert.match(usgsOpen.record.text, /San Andreas fault system/);
+    assert.ok(!seenUrls.some((u) => u.includes('evil.example')), 'must never fetch XML from untrusted host');
+  } finally {
+    globalThis.fetch = origFetch;
+    for (const [k, v] of Object.entries(envBackup)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });

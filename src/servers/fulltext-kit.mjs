@@ -183,18 +183,21 @@ export function extractJatsFullText(xml, { maxChars = DEFAULT_MAX_CHARS } = {}) 
   const raw = String(xml || '');
   if (!raw.trim()) return { title: '', author: '', year: '', venue: '', abstract: '', text: '' };
 
-  const frontXml = extractBalancedInnerBlocks(raw, ['front'])[0]?.inner || raw;
-  const title = extractXmlTagText(frontXml, 'article-title');
+  const frontXml = extractBalancedInnerBlocks(raw, ['front', 'book-meta'])[0]?.inner || raw;
+  const title = extractXmlTagText(frontXml, 'article-title') || extractXmlTagText(frontXml, 'book-title');
   const author = extractJatsAuthors(frontXml);
   const year = extractJatsYear(frontXml);
-  const venue = extractXmlTagText(frontXml, 'journal-title');
+  const venue = extractXmlTagText(frontXml, 'journal-title') || extractXmlTagText(frontXml, 'publisher-name');
   const abstractBlock = extractBalancedInnerBlocks(frontXml, ['abstract'])[0]?.inner || '';
   const abstractParas = extractBalancedInnerBlocks(abstractBlock, ['p'], ['title'])
     .map((b) => stripHtmlAndXml(b.inner))
     .filter(Boolean);
   const abstract = (abstractParas.length ? abstractParas.join('\n\n') : stripHtmlAndXml(abstractBlock)).trim();
 
-  const bodyBlock = extractBalancedInnerBlocks(raw, ['body'], ['back', 'ref-list'])[0]?.inner || '';
+  const bodyBlocks = extractBalancedInnerBlocks(raw, ['body'], ['back', 'ref-list']);
+  const bodyBlock = bodyBlocks.length
+    ? bodyBlocks.map((b) => b.inner).join('\n')
+    : (extractBalancedInnerBlocks(raw, ['book-body'], ['back', 'ref-list'])[0]?.inner || '');
   const cleanedBody = removeTagBlocksCaseInsensitive(bodyBlock, ['ref-list', 'ack', 'fn-group', 'floats-group']);
 
   const pieces = [];
@@ -577,6 +580,73 @@ function extractBalancedSectionByClass(html, classToken) {
   return extractBalancedTagByClass(html, 'section', classToken)?.inner || '';
 }
 
+function normalizeWikimediaPoetryBlocks(html) {
+  let out = String(html || '');
+  const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  // Arabic Wikisource renders classical verses as <div class="abyat-wrapper"><div class="abyat-sdr">...</div><div class="abyat-ajz">...</div></div>
+  let guard = 0;
+  while (guard++ < 40) {
+    const block = extractBalancedTagByClass(out, 'div', 'abyat-wrapper');
+    if (!block) break;
+    const cellRe = /<div\b[^>]*\bclass\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/div>/gi;
+    const lines = [];
+    let pendingSdr = '';
+    let m;
+    while ((m = cellRe.exec(block.inner)) !== null) {
+      const cls = m[1] || '';
+      const txt = stripHtmlAndXml(m[2] || '');
+      if (!txt) continue;
+      if (/\babyat-sdr\b/i.test(cls)) {
+        if (pendingSdr) lines.push(pendingSdr);
+        pendingSdr = txt;
+      } else if (/\babyat-ajz\b/i.test(cls)) {
+        if (pendingSdr) {
+          lines.push(`${pendingSdr} — ${txt}`);
+          pendingSdr = '';
+        } else {
+          lines.push(txt);
+        }
+      } else if (!/\babyat-tadweer\b/i.test(cls)) {
+        if (pendingSdr) {
+          lines.push(pendingSdr);
+          pendingSdr = '';
+        }
+        lines.push(txt);
+      }
+    }
+    if (pendingSdr) lines.push(pendingSdr);
+    const replacement = lines.length
+      ? lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')
+      : '';
+    out = `${out.slice(0, block.start)}${replacement}${out.slice(block.end)}`;
+  }
+
+  // Standard MediaWiki <div class="poem"> uses <br /> between verse lines inside <p>
+  let poemGuard = 0;
+  let searchFrom = 0;
+  while (poemGuard++ < 40) {
+    const sub = out.slice(searchFrom);
+    const block = extractBalancedTagByClass(sub, 'div', 'poem');
+    if (!block) break;
+    const absStart = searchFrom + block.start;
+    const absEnd = searchFrom + block.end;
+    const rawLines = block.inner
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .split('\n')
+      .map((part) => stripHtmlAndXml(part))
+      .filter(Boolean);
+    const replacement = rawLines.length
+      ? rawLines.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')
+      : '';
+    out = `${out.slice(0, absStart)}${replacement}${out.slice(absEnd)}`;
+    searchFrom = absStart + replacement.length;
+  }
+
+  return out;
+}
+
 export function extractWikimediaParsedHtmlText(html, { maxChars = DEFAULT_MAX_CHARS } = {}) {
   const raw = String(html || '');
   if (!raw.trim()) return '';
@@ -584,6 +654,7 @@ export function extractWikimediaParsedHtmlText(html, { maxChars = DEFAULT_MAX_CH
   let cleaned = removeTagBlocksCaseInsensitive(raw, ['style', 'script', 'noscript', 'svg', 'figure']);
   cleaned = removeElementsByClass(cleaned, ['table'], '\\b(?:navbox|infobox|metadata|ambox|sistersitebox|mbox-small)\\b');
   cleaned = removeElementsByClass(cleaned, ['div', 'span'], '\\b(?:mw-editsection|ws-noexport|wst-header|noprint|reference)\\b');
+  cleaned = normalizeWikimediaPoetryBlocks(cleaned);
 
   const pieces = extractStructuredTitleAndParas(cleaned, {
     headingTags: ['h1', 'h2', 'h3', 'h4'],
@@ -1299,13 +1370,77 @@ export async function fetchPmcJatsByPmcid(pmcid, { cache, signal } = {}) {
   return record || { found: false };
 }
 
-export async function resolveFullTextByDoi(rawDoi, { cache, signal } = {}) {
+const ARXIV_ID_SAFE_RE = /^(?:[0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?:v\d+)?$/;
+const ARXIV_DOI_RE = /^10\.48550\/arxiv\.([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)$/i;
+
+export function isAllowedArxivHtmlUrl(urlStr) {
+  const override = (process.env.ARXIV_HTML_URL || '').trim().replace(/\/$/, '');
+  if (override && String(urlStr || '').startsWith(`${override}/`)) return true;
+  return /^https:\/\/(?:arxiv|browse\.arxiv)\.org\/html\/[^\s<>"]+$/.test(String(urlStr || ''));
+}
+
+export async function fetchArxivHtmlFullText(rawArxivId, { cache, signal } = {}) {
+  const arxivId = String(rawArxivId || '').trim().replace(/^arxiv:/i, '');
+  if (!ARXIV_ID_SAFE_RE.test(arxivId)) {
+    return { found: false };
+  }
+  const htmlBase = resolveConnectorBaseUrl('ARXIV_HTML_URL', 'https://arxiv.org/html');
+  const encodedId = encodeURIComponent(arxivId).replace(/%2F/gi, '/');
+  try {
+    const { record } = await withConnectorResilience({
+      id: 'arxiv_html',
+      cache,
+      cacheKey: `arxiv:html:${arxivId.toLowerCase()}`,
+      ttlMs: 20 * 60_000,
+      minIntervalMs: 300,
+      asRecord: true,
+      signal,
+      fetcher: async (upstreamSignal) => {
+        const { text: html } = await fetchTextWithAllowedHosts(
+          `${htmlBase}/${encodedId}`,
+          isAllowedArxivHtmlUrl,
+          {},
+          { label: 'arXiv HTML', signal: upstreamSignal || signal, timeoutMs: 14_000, maxBytes: 1_800_000 }
+        );
+        const extracted = extractArxivHtmlFullText(html, { maxChars: DEFAULT_MAX_CHARS });
+        if (!extracted || extracted.length < 500) {
+          return { found: false };
+        }
+        return {
+          found: true,
+          arxivId,
+          fullTextSource: 'arxiv_html',
+          text: extracted,
+        };
+      },
+    });
+    return record || { found: false };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    if (err?.code === 'DISALLOWED_REDIRECT' || err?.code === 'DISALLOWED_HOST') throw err;
+    return { found: false };
+  }
+}
+
+export async function resolveFullTextByDoi(rawDoi, { cache, signal, skipArxivHtml = false } = {}) {
   const doi = normalizeDoi(rawDoi);
   if (!doi) return { found: false };
 
   const cacheKey = `ft:doi:${doi.toLowerCase()}`;
   const hit = cache?.get(cacheKey);
   if (hit) return hit;
+
+  // 0. Keyless path for arXiv DOIs (10.48550/arXiv.<id>) -> official arXiv HTML full text
+  if (!skipArxivHtml) {
+    const arxivMatch = doi.match(ARXIV_DOI_RE);
+    if (arxivMatch) {
+      const arxivRes = await fetchArxivHtmlFullText(arxivMatch[1], { cache, signal });
+      if (arxivRes?.found) {
+        cache?.set(cacheKey, arxivRes, 20 * 60_000);
+        return arxivRes;
+      }
+    }
+  }
 
   // 1. Keyless path: NCBI PMC ID Converter -> NCBI PMC efetch JATS XML
   try {

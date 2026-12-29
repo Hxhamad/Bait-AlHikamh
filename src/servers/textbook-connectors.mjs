@@ -90,7 +90,7 @@ export const libretextsConnector = {
     const base = resolveConnectorBaseUrl('LIBRETEXTS_COMMONS_URL', 'https://commons.libretexts.org');
     const cleanQuery = String(query || '').trim();
     const maxRows = Math.min(Math.max(Number(limit) || 5, 1), 8);
-    const params = new URLSearchParams({ search: cleanQuery, limit: String(maxRows) });
+    const params = new URLSearchParams({ searchQuery: cleanQuery, limit: String(maxRows) });
     if (filters?.libretextsLibrary) {
       params.set('library', String(filters.libretextsLibrary));
     }
@@ -103,11 +103,13 @@ export const libretextsConnector = {
       signal,
       fetcher: async () => {
         const { data } = await fetchJsonSafe(
-          `${base}/api/v1/commons/catalog?${params.toString()}`,
+          `${base}/api/v1/search/books-v2?${params.toString()}`,
           {},
           { label: 'LibreTexts', signal, timeoutMs: 14_000 }
         );
-        const books = Array.isArray(data?.books) ? data.books : [];
+        const books = Array.isArray(data?.results)
+          ? data.results
+          : (Array.isArray(data?.books) ? data.books : []);
         const items = [];
         for (const b of books) {
           const bookId = String(b?.bookID || '').trim();
@@ -135,7 +137,7 @@ export const libretextsConnector = {
             citation: buildCitationMarkdown(`${trimLabelAtBoundary(title, 72)} (${bookId})`, url, [LIBRETEXTS_URL_RE]),
           }));
         }
-        return { items, totalHits: Number(data?.numTotal || items.length) };
+        return { items, totalHits: Number(data?.numResults ?? data?.numTotal ?? items.length) };
       },
     });
   },
