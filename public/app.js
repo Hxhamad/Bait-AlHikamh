@@ -173,8 +173,6 @@ const els = {
   btnRunLocalOcr: $('btnRunLocalOcr'),
   readerLocalOcrMeta: $('readerLocalOcrMeta'),
   readerLocalOcrProse: $('readerLocalOcrProse'),
-  btnCopyCiteAr: $('btnCopyCiteAr'),
-  btnCopyCiteMd: $('btnCopyCiteMd'),
   readerPageScanLink: $('readerPageScanLink'),
   readerExternalLink: $('readerExternalLink'),
   llmModal: $('llmModal'),
@@ -706,15 +704,6 @@ function showToast(msg) {
   els.toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2600);
-}
-
-async function copyText(text, okMsg = 'تم النسخ') {
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(okMsg);
-  } catch {
-    showToast('تعذّر النسخ التلقائي');
-  }
 }
 
 // ============================================================
@@ -1654,7 +1643,6 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
 
   if (isShamela) {
     const citeLabel = ev.citation?.label || `المصدر (${ev.book_id}:${ev.page_id})`;
-    const citeMd = ev.citation?.markdown || `[${citeLabel}](https://shamela.ws/book/${ev.book_id}/${ev.page_id})`;
     const isMain = ev.layer === 'main' || ev.layer === 'primary';
     const trimmedText = (ev.text || '').length > 680 ? `${ev.text.slice(0, 680)}…` : (ev.text || '');
 
@@ -1675,7 +1663,6 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
         <span class="ev-cite-text">${escapeHtml(citeLabel)}</span>
         <div class="ev-actions">
           <button type="button" class="pill-btn subtle btn-open-reader">فتح الصفحة والحاشية</button>
-          <button type="button" class="pill-btn subtle btn-copy-cite">نسخ العزو</button>
         </div>
       </div>
     `;
@@ -1689,9 +1676,6 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
         initialTab: 'body',
       });
     });
-    card.querySelector('.btn-copy-cite').addEventListener('click', () => {
-      copyText(citeMd, 'نُسخ العزو بصيغة Markdown');
-    });
     return card;
   }
 
@@ -1704,7 +1688,6 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
   const displayText = showingTranslated ? ev._translatedText : (origText.length > 680 ? `${origText.slice(0, 680)}…` : origText);
   const metaParts = [ev.author, ev.venue, ev.year].filter(Boolean);
   const citeLabel = ev.citation?.label || origTitle;
-  const citeMd = ev.citation?.markdown || citeLabel;
 
   const isLocalOcrApplied = Boolean(ev.fullTextSource === 'ia_local_ocr' || ev.metadata?.localOcrApplied);
   const localOcrBadgeHtml = isLocalOcrApplied
@@ -1739,7 +1722,6 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
       <div class="ev-actions">
         ${isForeign ? `<button type="button" class="pill-btn subtle btn-toggle-ev-lang">${showingTranslated ? 'النص الأصلي' : 'الترجمة العربية'}</button>` : ''}
         ${canOpenReader ? '<button type="button" class="pill-btn subtle btn-open-ext-reader">فتح في مقعد القراءة</button>' : '<span class="ev-depth-badge">ملخص / سجل خارجي</span>'}
-        <button type="button" class="pill-btn subtle btn-copy-cite">نسخ العزو</button>
       </div>
     </div>
   `;
@@ -1788,9 +1770,6 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
       openAcademicReader(ev, turn?.specialization?.id || state.specialization || '', turn?.question || '');
     });
   }
-  card.querySelector('.btn-copy-cite').addEventListener('click', () => {
-    copyText(citeMd, 'نُسخ العزو بصيغة Markdown');
-  });
   return card;
 }
 
@@ -3688,18 +3667,6 @@ function wireEvents() {
   els.localOcrScriptSelect?.addEventListener('change', () => {
     state.reader.localOcrFailed = false;
     state.reader.localOcrError = '';
-  });
-  els.btnCopyCiteAr.addEventListener('click', () => {
-    const fallback = state.reader.mode === 'shamela'
-      ? `shamela:${state.reader.book_id}:${state.reader.page_id}`
-      : `${state.reader.serverId}:${state.reader.recordId}`;
-    copyText(state.reader.citation?.label || fallback, 'نُسخ العزو');
-  });
-  els.btnCopyCiteMd.addEventListener('click', () => {
-    const fallback = state.reader.mode === 'shamela'
-      ? `[${els.readerBookTitle.textContent}](https://shamela.ws/book/${state.reader.book_id}/${state.reader.page_id})`
-      : (state.reader.citation?.label || els.readerBookTitle.textContent);
-    copyText(state.reader.citation?.markdown || fallback, 'نُسخ العزو بصيغة Markdown');
   });
 
   // Modals

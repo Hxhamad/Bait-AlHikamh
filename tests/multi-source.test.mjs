@@ -1649,8 +1649,8 @@ test('public/ strictly obeys Illuminated Shamsa theme, strict CSP/no-inline-styl
   assert.deepEqual(hexColors.sort(), expectedHex, `styles.css must use strictly the curated Illuminated Shamsa palette, found: ${hexColors.join(', ')}`);
 
   assert.match(html, /<html lang="ar" dir="rtl" data-theme="dark">/);
-  assert.match(html, /\/styles\.css\?v=20270123/);
-  assert.match(html, /\/app\.js\?v=20270123/);
+  assert.match(html, /\/styles\.css\?v=20270124/);
+  assert.match(html, /\/app\.js\?v=20270124/);
   assert.match(css, /\.ev-depth-badge\b/);
   assert.match(js, /function getContentDepthLabel\(/);
   assert.doesNotMatch(js, /المكتبة الشاملة فقط/, 'standalone Shamela-only dropdown option must remain removed');
