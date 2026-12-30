@@ -7,6 +7,7 @@ import {
   fetchTextWithAllowedHosts,
   stripHtmlAndXml,
 } from '../core/http-utils.mjs';
+import { scoreDocumentsBm25, tokenizeBilingual } from '../core/bm25.mjs';
 import { formatAuthors, normalizeDoi, withConnectorResilience } from './connector-kit.mjs';
 
 export const CORE_UNAVAILABLE_RE = /not available for public api users/i;
@@ -1057,22 +1058,16 @@ export function extractInternetArchiveOcrWithPage(rawText, { query = '', maxChar
   }
   if (!entries.length) return { text: '', matchedPage: null };
 
-  const terms = extractQueryTerms(query);
+  const hasQueryTerms = tokenizeBilingual(query).length > 0;
+  const bm25Scores = hasQueryTerms ? scoreDocumentsBm25(query, entries.map((e) => e.text)) : entries.map(() => 0);
   const scoredEntries = entries.map((e, idx) => {
-    const lower = e.text.toLowerCase();
-    let termScore = 0;
-    for (const term of terms) {
-      if (lower.includes(term)) {
-        const occurrences = lower.split(term).length - 1;
-        termScore += Math.min(occurrences, 4) * 2;
-      }
-    }
+    const termScore = (bm25Scores[idx] || 0) * 3.5;
     const readability = scoreOcrReadability(e.text);
     const qualityBonus = readability.level === 'high' ? 3 : (readability.level === 'medium' ? 0 : -6);
     return { idx, entry: e, termScore, quality: readability.score, score: termScore + qualityBonus, len: e.text.length };
   });
 
-  const hasTermMatch = terms.length > 0 && scoredEntries.some((s) => s.termScore > 0 && s.quality >= 0.35);
+  const hasTermMatch = hasQueryTerms && scoredEntries.some((s) => s.termScore > 0 && s.quality >= 0.35);
   if (hasTermMatch) {
     const ranked = [...scoredEntries]
       .filter((s) => s.quality >= 0.35)
@@ -1118,21 +1113,6 @@ export function cleanInternetArchiveOcrText(rawText, { query = '', maxChars = DE
 
 const HIGH_SIGNAL_HEADING_RE = /\b(?:abstract|summary|method|methodology|materials|results?|findings?|discussion|conclusions?|dosage|administration|contraindications?|warnings?|boxed\s+warning|adverse|interactions?|clinical\s+pharmacology|specific\s+populations|key\s+findings?|recommendations?|limitations?)\b|النتائج|الخلاصة|الخاتمة|المنهجية|التوصيات|المناقشة/i;
 
-const EXCERPT_STOPWORDS = new Set([
-  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'were', 'what', 'how', 'does', 'into', 'about', 'have', 'has',
-  'في', 'من', 'على', 'إلى', 'الى', 'عن', 'ما', 'هل', 'كيف', 'هذا', 'هذه', 'التي', 'الذي', 'مع', 'بين', 'بعد', 'قبل', 'حول',
-]);
-
-function extractQueryTerms(query) {
-  const tokens = String(query || '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 3 && !EXCERPT_STOPWORDS.has(t));
-  return [...new Set(tokens)].slice(0, 16);
-}
-
 function splitIntoSections(text) {
   const lines = String(text || '').split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
   if (!lines.length) return [];
@@ -1172,27 +1152,22 @@ export function selectRelevantExcerpt(fullText, query = '', maxChars = 6_000, { 
   const sections = splitIntoSections(text);
   if (sections.length <= 1) return trimAtBoundary(text, maxChars);
 
-  const terms = extractQueryTerms(query);
+  const hasQueryTerms = tokenizeBilingual(query).length > 0;
+  const bm25Scores = hasQueryTerms
+    ? scoreDocumentsBm25(query, sections, { fieldWeights: { heading: 2.2, content: 1.0 } })
+    : sections.map(() => 0);
 
   if (skipCoverOpening) {
     const scoredAll = sections.map((sec, idx) => {
-      const lower = sec.content.toLowerCase();
-      const headingLower = sec.heading.toLowerCase();
-      let termScore = 0;
-      if (HIGH_SIGNAL_HEADING_RE.test(headingLower)) termScore += 6;
-      for (const term of terms) {
-        if (headingLower.includes(term)) termScore += 4;
-        if (lower.includes(term)) {
-          const occurrences = lower.split(term).length - 1;
-          termScore += Math.min(occurrences, 4) * 2;
-        }
-      }
+      const bm25 = bm25Scores[idx] || 0;
+      const headingBoost = HIGH_SIGNAL_HEADING_RE.test(sec.heading) ? 4 : 0;
+      const termScore = bm25 * 3.5 + headingBoost;
       const readability = scoreOcrReadability(sec.content);
       const qualityBonus = readability.level === 'high' ? 3 : (readability.level === 'medium' ? 0 : -6);
-      return { idx, termScore, quality: readability.score, score: termScore + qualityBonus, len: sec.content.length };
+      return { idx, bm25, termScore, quality: readability.score, score: termScore + qualityBonus, len: sec.content.length };
     });
 
-    const hasTermMatch = terms.length > 0 && scoredAll.some((s) => s.termScore > 0);
+    const hasTermMatch = hasQueryTerms && scoredAll.some((s) => s.bm25 > 0);
     if (hasTermMatch) {
       const picked = [...scoredAll]
         .sort((a, b) => (b.score - a.score) || (b.quality - a.quality) || (a.idx - b.idx));
@@ -1242,17 +1217,8 @@ export function selectRelevantExcerpt(fullText, query = '', maxChars = 6_000, { 
   const scored = [];
   for (let i = 1; i < sections.length; i++) {
     const sec = sections[i];
-    const lower = sec.content.toLowerCase();
-    const headingLower = sec.heading.toLowerCase();
-    let score = 0;
-    if (HIGH_SIGNAL_HEADING_RE.test(headingLower)) score += 6;
-    for (const term of terms) {
-      if (headingLower.includes(term)) score += 4;
-      if (lower.includes(term)) {
-        const occurrences = lower.split(term).length - 1;
-        score += Math.min(occurrences, 4) * 2;
-      }
-    }
+    const headingBoost = HIGH_SIGNAL_HEADING_RE.test(sec.heading) ? 3.5 : 0;
+    const score = (bm25Scores[i] || 0) * 3.5 + headingBoost;
     scored.push({ idx: i, score, len: sec.content.length });
   }
 
