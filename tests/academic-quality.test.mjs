@@ -471,7 +471,7 @@ test('criterion 6: translation prompt, hub-medicine-health guidance, and citatio
   }
 });
 
-test('criterion 7: public/ asset versions bumped to ?v=20270125 and Illuminated Shamsa / strict CSP / no-glyph invariants hold', async () => {
+test('criterion 7: public/ asset versions bumped to ?v=20270126 and Illuminated Shamsa / strict CSP / no-glyph invariants hold', async () => {
   const [html, css, js, exportJs, serverSrc] = await Promise.all([
     readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
@@ -480,11 +480,14 @@ test('criterion 7: public/ asset versions bumped to ?v=20270125 and Illuminated 
     readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
   ]);
 
-  assert.equal((html.match(/\?v=20270125/g) || []).length, 2, 'public/index.html must contain both ?v=20270125 asset links');
-  assert.doesNotMatch(html, /\?v=20270124/);
-  assert.match(html, /\/styles\.css\?v=20270125/);
-  assert.match(html, /\/app\.js\?v=20270125/);
-  assert.match(js, /\.\/export-utils\.js\?v=20270125/);
+  assert.equal((html.match(/\?v=20270126/g) || []).length, 2, 'public/index.html must contain both ?v=20270126 asset links');
+  assert.doesNotMatch(html, /\?v=20270125/);
+  assert.match(html, /\/styles\.css\?v=20270126/);
+  assert.match(html, /\/app\.js\?v=20270126/);
+  assert.match(js, /\.\/export-utils\.js\?v=20270126/);
+  assert.match(html, /id="btnGeneralMode"/);
+  assert.match(html, /id="tabBtnGeneral"/);
+  assert.match(html, /id="scopeTabGeneral"/);
   assert.doesNotMatch(html, /btnCopyCite|نسخ العزو|reader-copy-group/);
   assert.doesNotMatch(js, /btnCopyCite|btn-copy-cite|نسخ العزو/);
   assert.doesNotMatch(exportJs, /btnCopyCite|btn-copy-cite|نسخ العزو/);

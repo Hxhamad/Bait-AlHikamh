@@ -7,7 +7,7 @@ import {
   buildExportFilename,
   formatEvidenceAsBibTeX,
   formatEvidenceAsRis,
-} from './export-utils.js?v=20270125';
+} from './export-utils.js?v=20270126';
 
 const STORAGE_KEY = 'shamela_quiet_sessions_v1';
 const PREFS_KEY = 'shamela_quiet_prefs_v1';
@@ -30,7 +30,7 @@ const state = {
   theme: 'dark',
   readSize: 21,
   field: 'body', // 'body' | 'footnotes'
-  scopeMode: 'domain', // 'domain' | 'custom'
+  scopeMode: 'general', // 'general' | 'domain' | 'custom'
   specialization: DEFAULT_SPECIALIZATION,
   explicitShamelaDefault: false,
   customServerIds: [],
@@ -109,13 +109,16 @@ const els = {
   composerForm: $('composerForm'),
   promptInput: $('promptInput'),
   btnSend: $('btnSend'),
+  btnGeneralMode: $('btnGeneralMode'),
   btnScope: $('btnScope'),
   scopeBtnLabel: $('scopeBtnLabel'),
   scopePanel: $('scopePanel'),
   btnCloseScope: $('btnCloseScope'),
   btnResetScope: $('btnResetScope'),
+  tabBtnGeneral: $('tabBtnGeneral'),
   tabBtnDomain: $('tabBtnDomain'),
   tabBtnCustom: $('tabBtnCustom'),
+  scopeTabGeneral: $('scopeTabGeneral'),
   scopeTabDomain: $('scopeTabDomain'),
   scopeTabCustom: $('scopeTabCustom'),
   specializationSelect: $('specializationSelect'),
@@ -720,7 +723,7 @@ function loadPrefs() {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     if (p.theme === 'dark' || p.theme === 'light') state.theme = p.theme;
     if (Number.isFinite(p.readSize)) state.readSize = Math.min(28, Math.max(16, p.readSize));
-    if (p.scopeMode === 'custom' || p.scopeMode === 'domain') state.scopeMode = p.scopeMode;
+    if (p.scopeMode === 'general' || p.scopeMode === 'custom' || p.scopeMode === 'domain') state.scopeMode = p.scopeMode;
     if (typeof p.specialization === 'string' && p.specialization) {
       state.specialization = p.specialization;
       state.explicitShamelaDefault = false;
@@ -1091,6 +1094,9 @@ const FALLBACK_SERVER_FILTERS = {
 const HERITAGE_SERVER_IDS = new Set(['shamela', 'wikisource_ar', 'turath']);
 
 function getActiveServerIds() {
+  if (state.scopeMode === 'general') {
+    return ['wikipedia', 'openaire', 'doaj', 'internet_archive'];
+  }
   if (state.scopeMode === 'custom') {
     if (!state.serverMap.size) return [...state.customServerIds];
     return state.customServerIds.filter((id) => state.serverMap.get(id)?.available !== false);
@@ -1346,17 +1352,35 @@ function renderSavedStacks() {
   }
 }
 
+function syncGeneralModeButton() {
+  if (!els.btnGeneralMode) return;
+  const isGeneral = state.scopeMode === 'general';
+  els.btnGeneralMode.classList.toggle('active', isGeneral);
+  els.btnGeneralMode.setAttribute('aria-pressed', String(isGeneral));
+}
+
 function switchScopeTab(mode, { persist = true } = {}) {
-  state.scopeMode = mode === 'custom' ? 'custom' : 'domain';
+  state.scopeMode = mode === 'custom' ? 'custom' : (mode === 'domain' ? 'domain' : 'general');
+  const isGeneral = state.scopeMode === 'general';
+  const isDomain = state.scopeMode === 'domain';
   const isCustom = state.scopeMode === 'custom';
-  els.tabBtnDomain.classList.toggle('active', !isCustom);
-  els.tabBtnDomain.setAttribute('aria-selected', String(!isCustom));
-  els.tabBtnDomain.tabIndex = isCustom ? -1 : 0;
+
+  if (els.tabBtnGeneral) {
+    els.tabBtnGeneral.classList.toggle('active', isGeneral);
+    els.tabBtnGeneral.setAttribute('aria-selected', String(isGeneral));
+    els.tabBtnGeneral.tabIndex = isGeneral ? 0 : -1;
+  }
+  els.tabBtnDomain.classList.toggle('active', isDomain);
+  els.tabBtnDomain.setAttribute('aria-selected', String(isDomain));
+  els.tabBtnDomain.tabIndex = isDomain ? 0 : -1;
   els.tabBtnCustom.classList.toggle('active', isCustom);
   els.tabBtnCustom.setAttribute('aria-selected', String(isCustom));
   els.tabBtnCustom.tabIndex = isCustom ? 0 : -1;
-  els.scopeTabDomain.hidden = isCustom;
+
+  if (els.scopeTabGeneral) els.scopeTabGeneral.hidden = !isGeneral;
+  els.scopeTabDomain.hidden = !isDomain;
   els.scopeTabCustom.hidden = !isCustom;
+  syncGeneralModeButton();
   if (persist) savePrefs();
   renderDomainSummary();
   renderActiveFilters();
@@ -1376,6 +1400,8 @@ function getOptions() {
   };
   if (state.scopeMode === 'custom' && activeCustomIds.length > 0) {
     opts.serverIds = activeCustomIds;
+  } else if (state.scopeMode === 'general') {
+    opts.generalMode = true;
   } else if (state.scopeMode === 'domain' && state.specialization) {
     opts.specialization = state.specialization;
   }
@@ -1386,6 +1412,7 @@ function renderActiveFilters() {
   const caps = getActiveFilterCapabilities();
   const opts = getOptions();
   const chips = [];
+  syncGeneralModeButton();
 
   if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
     const availCustomCount = state.serverMap.size
@@ -1402,21 +1429,17 @@ function renderActiveFilters() {
       clear: () => {
         state.customServerIds = [];
         state.activeCustomStackName = '';
-        switchScopeTab('domain');
+        switchScopeTab('general');
         renderCustomServersList();
       },
     });
-  } else if (state.scopeMode === 'domain' && state.specialization && state.specialization !== DEFAULT_SPECIALIZATION) {
+  } else if (state.scopeMode === 'domain' && state.specialization) {
     const spec = state.specializations.find((s) => s.id === state.specialization);
     if (spec) {
       chips.push({
         label: `المحور: ${spec.nameAr}`,
         clear: () => {
-          state.specialization = DEFAULT_SPECIALIZATION;
-          state.explicitShamelaDefault = false;
-          els.specializationSelect.value = DEFAULT_SPECIALIZATION;
-          savePrefs();
-          renderDomainSummary();
+          switchScopeTab('general');
         },
       });
     }
@@ -1537,11 +1560,17 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   const dedupedMergedCount = typeof meta.dedupedMergedCount === 'number' && Number.isFinite(meta.dedupedMergedCount)
     ? Math.max(0, meta.dedupedMergedCount)
     : 0;
+  const isGeneralMode = Boolean(meta.generalMode);
+  const generalDomains = Array.isArray(meta.generalDomains) ? meta.generalDomains.filter(Boolean) : [];
   const okAll = toolTrail.every((t) => t.ok !== false);
 
-  const labelRoot = Array.isArray(activeServers) && activeServers.length > 1
-    ? `بحث في ${toArabicDigits(activeServers.length)} مصادر`
-    : (activeServers?.[0]?.nameAr ? `بحث في ${activeServers[0].nameAr}` : 'بحث في المصادر النشطة');
+  const labelRoot = isGeneralMode
+    ? (Array.isArray(activeServers) && activeServers.length > 0
+      ? `بحث عام ذكي (${toArabicDigits(activeServers.length)} مصادر)`
+      : 'بحث عام ذكي')
+    : (Array.isArray(activeServers) && activeServers.length > 1
+      ? `بحث في ${toArabicDigits(activeServers.length)} مصادر`
+      : (activeServers?.[0]?.nameAr ? `بحث في ${activeServers[0].nameAr}` : 'بحث في المصادر النشطة'));
   const parts = [labelRoot];
   if (totalLatencyMs) parts.push(formatLatency(totalLatencyMs));
   if (retrievedCount > 0) parts.push(`${toArabicDigits(retrievedCount)} مصدرًا مسترجعًا`);
@@ -1569,6 +1598,21 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   const details = document.createElement('div');
   details.className = 'tool-details';
   details.hidden = true;
+
+  if (isGeneralMode) {
+    const routeDiv = document.createElement('div');
+    routeDiv.className = 'tool-step';
+    const pickedNames = Array.isArray(activeServers) ? activeServers.map((s) => s.nameAr || s.id).filter(Boolean).join(' · ') : '';
+    const domainMeta = generalDomains.length ? `المجالات المرصودة: ${generalDomains.join('، ')}` : 'تغطية عامة شاملة';
+    routeDiv.innerHTML = `
+      <div class="tool-step-head">
+        <strong>التوجيه التلقائي للبحث العام</strong>
+        <span class="tool-step-meta">${escapeHtml(domainMeta)}</span>
+      </div>
+      ${pickedNames ? `<div class="tool-step-meta">${escapeHtml(pickedNames)}</div>` : ''}
+    `;
+    details.appendChild(routeDiv);
+  }
 
   if (plan) {
     const planDiv = document.createElement('div');
@@ -2179,6 +2223,8 @@ function renderTurnElement(turn) {
         evidenceSourcesCount: Array.isArray(turn.evidenceSources) ? turn.evidenceSources.length : undefined,
         filteredNoiseCount: turn.filteredNoiseCount,
         dedupedMergedCount: turn.dedupedMergedCount,
+        generalMode: turn.generalMode,
+        generalDomains: turn.generalDomains,
         recencyMeta: turn.recencyMeta,
       }
     ));
@@ -3765,7 +3811,7 @@ async function initBootData() {
       prefsMigrated = true;
     }
     if (state.scopeMode === 'custom' && !state.customServerIds.length) {
-      state.scopeMode = 'domain';
+      state.scopeMode = 'general';
       prefsMigrated = true;
     }
   }
@@ -3906,26 +3952,39 @@ function wireEvents() {
   });
 
   // Scope panel & tabs
+  const openScopePanel = (triggerEl = els.btnScope) => {
+    focusReturnMap.scopePanel = triggerEl;
+    els.scopePanel.hidden = false;
+    els.btnScope.setAttribute('aria-expanded', 'true');
+    updateScopePanelMaxHeight();
+    const focusables = getFocusableElements(els.scopePanel);
+    if (focusables[0]) focusables[0].focus();
+  };
   const closeScopePanel = () => {
     els.scopePanel.hidden = true;
     els.btnScope.setAttribute('aria-expanded', 'false');
     renderActiveFilters();
     restoreFocusFor('scopePanel', els.btnScope);
   };
+  els.btnGeneralMode?.addEventListener('click', () => {
+    if (state.scopeMode !== 'general') {
+      switchScopeTab('general');
+      if (!els.scopePanel.hidden) closeScopePanel();
+      showToast('فُعّل وضع البحث العام الذكي');
+    } else {
+      switchScopeTab('domain');
+      openScopePanel(els.btnGeneralMode);
+    }
+  });
   els.btnScope.addEventListener('click', () => {
-    const open = els.scopePanel.hidden;
-    if (open) {
-      focusReturnMap.scopePanel = els.btnScope;
-      els.scopePanel.hidden = false;
-      els.btnScope.setAttribute('aria-expanded', 'true');
-      updateScopePanelMaxHeight();
-      const focusables = getFocusableElements(els.scopePanel);
-      if (focusables[0]) focusables[0].focus();
+    if (els.scopePanel.hidden) {
+      openScopePanel(els.btnScope);
     } else {
       closeScopePanel();
     }
   });
   els.btnCloseScope.addEventListener('click', closeScopePanel);
+  els.tabBtnGeneral?.addEventListener('click', () => switchScopeTab('general'));
   els.tabBtnDomain.addEventListener('click', () => switchScopeTab('domain'));
   els.tabBtnCustom.addEventListener('click', () => switchScopeTab('custom'));
 
@@ -3959,6 +4018,10 @@ function wireEvents() {
   els.specializationSelect.addEventListener('change', () => {
     state.specialization = els.specializationSelect.value;
     state.explicitShamelaDefault = state.specialization === '';
+    if (state.scopeMode !== 'domain') {
+      switchScopeTab('domain');
+      return;
+    }
     savePrefs();
     renderActiveFilters();
   });
@@ -4010,7 +4073,7 @@ function wireEvents() {
     els.bookInput.value = '';
     els.customStackHint.hidden = true;
     savePrefs();
-    switchScopeTab('domain');
+    switchScopeTab('general');
     setField('body');
     renderCustomServersList();
     renderActiveFilters();

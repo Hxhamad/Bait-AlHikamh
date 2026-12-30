@@ -436,3 +436,16 @@
   - `npm test`: **93/93 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)، شاملةً `tests/bm25-dedupe.test.mjs` الجديدة واختبارات الـ 12 لونًا وCSP والـ 2 SVG وحظر `btnCopyCite`.
   - التحقق البصري والتفاعلي الحي على خادم محلي معزول (بملفات `public/` الحقيقية وترويسة CSP الصارمة): نجاح التبديل بين البطاقات والجدول والفرز التصاعدي/التنازلي وتنزيل ملفَي `.bib` و`.ris` والوضعَين الليلي والنهاري وعرض الجوال `390×844` بصفر أخطاء JS أو مخالفات CSP.
   - **فجوات التحقق الصريحة:** لم يُجرَ تشغيل حي لنداء LLM خارجي أو اختبار `window.print()` الفعلي في طابعة متصفح خلال هذه الجولة؛ غُطّيت مسارات الوكيل بـ mock محلي لـ `Gemini` و`DeepSeek` وموصّلات `arXiv`/`OpenAIRE`.
+
+
+## 24. وضع البحث العام الذكي إلى جانب المحاور الأكاديمية (`2026-12-30`)
+- **التوجيه الذكي عبر الخوادم المفتوحة (`src/domains/general-router.mjs`, `src/servers/registry.mjs`, `server.mjs`, `src/agent/research-agent.mjs`):**
+  - إنشاء [`selectGeneralResearchServers`](src/domains/general-router.mjs) بمطابقة ثنائية اللغة حتمية (`< 1 ms`، بصفر تكلفة LLM، وقراءة فقط) تراعي سوابق التعريف والعطف العربية (`الـ`/`و`/`ف`/`ب`/`ك`/`ل`/`لل`) وحدود الكلمات الدقيقة عبر ٨ مجموعات معرفية وموصّلات تخصصية، وتثبّت `wikipedia` مع أنسب المصادر المتاحة (`openaire`، `doaj`، `internet_archive`، `openalex` عند توفر مفتاحه، والموصّلات التخصصية) ضمن سقف `MAX_ACTIVE_SERVERS` (`5`).
+  - توسيع `resolveActiveServers` و`sanitizeOptions` و`runHybridAgent` و`buildAcademicSystemPrompt` لقبول `generalMode: true` وإرجاع `generalMode` و`generalDomains` دون المساس بأولوية الهيكل المخصّص أو التوافق العكسي لـ `[shamelaConnector]`.
+- **الواجهة الأمامية (`public/index.html`, `public/styles.css`, `public/app.js` — `?v=20270126`):**
+  - إضافة زر التبديل السريع `#btnGeneralMode` («بحث عام») بجانب «المصادر والنطاق» في شريط البحث، وتبويب ثالث `#tabBtnGeneral` («بحث عام») داخل لوحة «المصادر والنطاق» إلى جانب «التخصص الأكاديمي» و«هيكل خوادم مخصّص» مع إبقاء زر «بحث» وحيدًا كإجراء رئيسي مملوء.
+  - جعل `scopeMode: 'general'` الوضع الافتراضي للزائر الجديد مع حفظ التوافق العكسي مع `shamela_quiet_prefs_v1` و`shamela_quiet_sessions_v1` وإبقاء جميع المحاور العشرة والهياكل المخصّصة بنقرة واحدة، ورفع رقمَي الأصول إلى `?v=20270126`.
+- **التحقق:**
+  - `node --check` ناجح على `server.mjs` و`public/app.js` و`public/export-utils.js` و`src/domains/general-router.mjs` و`src/servers/registry.mjs` و`src/agent/research-agent.mjs`، و`git diff --check` نظيف.
+  - `npm test`: **96/96 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)، شاملةً `tests/general-mode.test.mjs` الجديدة واختبارات الـ ١٢ لونًا وCSP والـ ٢ SVG و`?v=20270126`.
+  - **فجوات التحقق الصريحة:** لم يُجرَ تشغيل حي لمزوّد LLM خارجي في اختبارات الوحدة؛ غُطّي مسار الوكيل في الوضع العام بمحاكاة محلية لـ `Gemini` وموصّلات `Wikipedia`/`OpenAIRE`، ويُستكمَل الفحص البصري المباشر للواجهة على الخادم المحلي `:3080`.

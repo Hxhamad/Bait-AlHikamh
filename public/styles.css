@@ -273,6 +273,20 @@ code {
   }
 }
 
+.pill-btn.active {
+  background-color: var(--orn-tint);
+  border-color: var(--orn1);
+  color: var(--orn1);
+  font-weight: 700;
+}
+
+.general-mode-lead {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--ink);
+}
+
 .btn-primary,
 .btn-accent,
 .pill-btn.primary,
