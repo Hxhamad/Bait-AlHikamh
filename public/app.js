@@ -7,7 +7,7 @@ import {
   buildExportFilename,
   formatEvidenceAsBibTeX,
   formatEvidenceAsRis,
-} from './export-utils.js?v=20270127';
+} from './export-utils.js?v=20270128';
 
 const STORAGE_KEY = 'shamela_quiet_sessions_v1';
 const PREFS_KEY = 'shamela_quiet_prefs_v1';

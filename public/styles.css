@@ -2561,7 +2561,7 @@ code {
     overflow-wrap: anywhere;
   }
   .scope-tabs {
-    gap: 12px;
+    gap: 8px;
     margin-bottom: 10px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -2569,7 +2569,7 @@ code {
   .scope-tab {
     flex-shrink: 0;
     white-space: nowrap;
-    font-size: 0.92rem;
+    font-size: 0.86rem;
     padding: 5px 2px 7px;
   }
 }

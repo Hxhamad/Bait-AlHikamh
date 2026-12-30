@@ -442,11 +442,11 @@
 - **التوجيه الذكي عبر الخوادم المفتوحة (`src/domains/general-router.mjs`, `src/servers/registry.mjs`, `server.mjs`, `src/agent/research-agent.mjs`):**
   - إنشاء [`selectGeneralResearchServers`](src/domains/general-router.mjs) بمطابقة ثنائية اللغة حتمية (`< 1 ms`، بصفر تكلفة LLM، وقراءة فقط) تراعي سوابق التعريف والعطف العربية (`الـ`/`و`/`ف`/`ب`/`ك`/`ل`/`لل`) وحدود الكلمات الدقيقة عبر ٨ مجموعات معرفية وموصّلات تخصصية، وتثبّت `wikipedia` مع أنسب المصادر المتاحة (`openaire`، `doaj`، `internet_archive`، `openalex` عند توفر مفتاحه، والموصّلات التخصصية) ضمن سقف `MAX_ACTIVE_SERVERS` (`5`).
   - توسيع `resolveActiveServers` و`sanitizeOptions` و`runHybridAgent` و`buildAcademicSystemPrompt` لقبول `generalMode: true` وإرجاع `generalMode` و`generalDomains` دون المساس بأولوية الهيكل المخصّص أو التوافق العكسي لـ `[shamelaConnector]`.
-- **الواجهة الأمامية (`public/index.html`, `public/styles.css`, `public/app.js` — `?v=20270127`):**
+- **الواجهة الأمامية (`public/index.html`, `public/styles.css`, `public/app.js` — `?v=20270128`):**
   - إضافة زر التبديل السريع `#btnGeneralMode` («بحث عام») بجانب «المصادر والنطاق» في شريط البحث، وتبويب ثالث `#tabBtnGeneral` («بحث عام») داخل لوحة «المصادر والنطاق» إلى جانب «التخصص الأكاديمي» و«هيكل خوادم مخصّص» مع إبقاء زر «بحث» وحيدًا كإجراء رئيسي مملوء، وضبط صف التبويبات الثلاثة في عرض الجوال (`max-width: 640px`) بسطر واحد دون التفاف أو تجاوز أفقي.
-  - جعل `scopeMode: 'general'` الوضع الافتراضي للزائر الجديد مع حفظ التوافق العكسي مع `shamela_quiet_prefs_v1` و`shamela_quiet_sessions_v1` وإبقاء جميع المحاور العشرة والهياكل المخصّصة بنقرة واحدة، ورفع رقمَي الأصول إلى `?v=20270127`.
+  - جعل `scopeMode: 'general'` الوضع الافتراضي للزائر الجديد مع حفظ التوافق العكسي مع `shamela_quiet_prefs_v1` و`shamela_quiet_sessions_v1` وإبقاء جميع المحاور العشرة والهياكل المخصّصة بنقرة واحدة، ورفع رقمَي الأصول إلى `?v=20270128`.
 - **التحقق:**
   - `node --check` ناجح على `server.mjs` و`public/app.js` و`public/export-utils.js` و`src/domains/general-router.mjs` و`src/servers/registry.mjs` و`src/agent/research-agent.mjs`، و`git diff --check` نظيف.
-  - `npm test`: **96/96 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)، شاملةً `tests/general-mode.test.mjs` الجديدة واختبارات الـ ١٢ لونًا وCSP والـ ٢ SVG و`?v=20270127`.
+  - `npm test`: **96/96 اختبارًا ناجحًا** (`0` فشل، `0` متخطًّى)، شاملةً `tests/general-mode.test.mjs` الجديدة واختبارات الـ ١٢ لونًا وCSP والـ ٢ SVG و`?v=20270128`.
   - التحقق البصري والتفاعلي الحي على الخادم المحلي `:3080` في الوضعَين الليلي والنهاري وعرض الجوال `390×844`: صفر أخطاء JS أو مخالفات CSP، صحة حالات `aria-pressed` و`aria-selected` والتبديل بين «بحث عام» و«التخصص الأكاديمي» وصف التبويبات الثلاثة بلا تجاوز أفقي.
   - **فجوات التحقق الصريحة:** لم يُجرَ تشغيل حي لمزوّد LLM خارجي في اختبارات الوحدة أو المتصفح؛ غُطّي مسار الوكيل في الوضع العام بمحاكاة محلية لـ `Gemini` وموصّلات `Wikipedia`/`OpenAIRE`.
