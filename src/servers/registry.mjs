@@ -1,6 +1,7 @@
 import { createLruCache } from '../core/cache.mjs';
 import { MAX_ACTIVE_SERVERS } from '../core/config.mjs';
 import { getSpecializationById } from '../domains/isced.mjs';
+import { selectGeneralResearchServers } from '../domains/general-router.mjs';
 import { shamelaConnector } from './shamela.mjs';
 import { quranMcpConnector } from './quran-mcp.mjs';
 import { backboneConnectors } from './academic-backbone.mjs';
@@ -56,7 +57,7 @@ export function getPublicServersMetadata() {
   }));
 }
 
-export function resolveActiveServers({ specialization = '', serverIds = null } = {}) {
+export function resolveActiveServers({ specialization = '', serverIds = null, generalMode = false, question = '' } = {}) {
   const spec = getSpecializationById(specialization);
 
   // Explicit custom server stack takes priority and is completely independent of specializations
@@ -82,7 +83,21 @@ export function resolveActiveServers({ specialization = '', serverIds = null } =
       }
       resolved.push(server);
     }
-    return { specialization: spec, servers: resolved, isCustomStack: true };
+    return { specialization: spec, servers: resolved, isCustomStack: true, isGeneralMode: false, generalDomains: [] };
+  }
+
+  // Smart General Research Mode: auto-routes across all available open sources by question signals
+  if (generalMode === true) {
+    const availableIds = new Set(ALL_CONNECTORS.filter((c) => c.isAvailable()).map((c) => c.id));
+    const routed = selectGeneralResearchServers(question, { availableServerIds: availableIds, maxActive: MAX_ACTIVE_SERVERS });
+    const routedServers = routed.serverIds.map((id) => getServerById(id)).filter((s) => s && s.isAvailable());
+    return {
+      specialization: null,
+      servers: routedServers.length ? routedServers : [shamelaConnector],
+      isCustomStack: false,
+      isGeneralMode: true,
+      generalDomains: routed.matchedDomains,
+    };
   }
 
   // Specialization preset
@@ -95,11 +110,13 @@ export function resolveActiveServers({ specialization = '', serverIds = null } =
       specialization: spec,
       servers: presetServers.length ? presetServers : [shamelaConnector],
       isCustomStack: false,
+      isGeneralMode: false,
+      generalDomains: [],
     };
   }
 
   // Default backward-compatible mode: Shamela only
-  return { specialization: null, servers: [shamelaConnector], isCustomStack: false };
+  return { specialization: null, servers: [shamelaConnector], isCustomStack: false, isGeneralMode: false, generalDomains: [] };
 }
 
 export function getAllowedPatternsForServers(serversOrIds = []) {

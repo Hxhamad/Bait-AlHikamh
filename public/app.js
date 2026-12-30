@@ -3,6 +3,12 @@
 // Citation-verified Arabic academic research across 10 ISCED-F academic hubs
 // ============================================================
 
+import {
+  buildExportFilename,
+  formatEvidenceAsBibTeX,
+  formatEvidenceAsRis,
+} from './export-utils.js?v=20270128';
+
 const STORAGE_KEY = 'shamela_quiet_sessions_v1';
 const PREFS_KEY = 'shamela_quiet_prefs_v1';
 const LLM_REQUIRED_MESSAGE = 'يتطلب مفتاح LLM API على الخادم';
@@ -24,7 +30,7 @@ const state = {
   theme: 'dark',
   readSize: 21,
   field: 'body', // 'body' | 'footnotes'
-  scopeMode: 'domain', // 'domain' | 'custom'
+  scopeMode: 'general', // 'general' | 'domain' | 'custom'
   specialization: DEFAULT_SPECIALIZATION,
   explicitShamelaDefault: false,
   customServerIds: [],
@@ -103,13 +109,16 @@ const els = {
   composerForm: $('composerForm'),
   promptInput: $('promptInput'),
   btnSend: $('btnSend'),
+  btnGeneralMode: $('btnGeneralMode'),
   btnScope: $('btnScope'),
   scopeBtnLabel: $('scopeBtnLabel'),
   scopePanel: $('scopePanel'),
   btnCloseScope: $('btnCloseScope'),
   btnResetScope: $('btnResetScope'),
+  tabBtnGeneral: $('tabBtnGeneral'),
   tabBtnDomain: $('tabBtnDomain'),
   tabBtnCustom: $('tabBtnCustom'),
+  scopeTabGeneral: $('scopeTabGeneral'),
   scopeTabDomain: $('scopeTabDomain'),
   scopeTabCustom: $('scopeTabCustom'),
   specializationSelect: $('specializationSelect'),
@@ -714,7 +723,7 @@ function loadPrefs() {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     if (p.theme === 'dark' || p.theme === 'light') state.theme = p.theme;
     if (Number.isFinite(p.readSize)) state.readSize = Math.min(28, Math.max(16, p.readSize));
-    if (p.scopeMode === 'custom' || p.scopeMode === 'domain') state.scopeMode = p.scopeMode;
+    if (p.scopeMode === 'general' || p.scopeMode === 'custom' || p.scopeMode === 'domain') state.scopeMode = p.scopeMode;
     if (typeof p.specialization === 'string' && p.specialization) {
       state.specialization = p.specialization;
       state.explicitShamelaDefault = false;
@@ -1085,6 +1094,9 @@ const FALLBACK_SERVER_FILTERS = {
 const HERITAGE_SERVER_IDS = new Set(['shamela', 'wikisource_ar', 'turath']);
 
 function getActiveServerIds() {
+  if (state.scopeMode === 'general') {
+    return ['wikipedia', 'openaire', 'doaj', 'internet_archive'];
+  }
   if (state.scopeMode === 'custom') {
     if (!state.serverMap.size) return [...state.customServerIds];
     return state.customServerIds.filter((id) => state.serverMap.get(id)?.available !== false);
@@ -1340,17 +1352,35 @@ function renderSavedStacks() {
   }
 }
 
+function syncGeneralModeButton() {
+  if (!els.btnGeneralMode) return;
+  const isGeneral = state.scopeMode === 'general';
+  els.btnGeneralMode.classList.toggle('active', isGeneral);
+  els.btnGeneralMode.setAttribute('aria-pressed', String(isGeneral));
+}
+
 function switchScopeTab(mode, { persist = true } = {}) {
-  state.scopeMode = mode === 'custom' ? 'custom' : 'domain';
+  state.scopeMode = mode === 'custom' ? 'custom' : (mode === 'domain' ? 'domain' : 'general');
+  const isGeneral = state.scopeMode === 'general';
+  const isDomain = state.scopeMode === 'domain';
   const isCustom = state.scopeMode === 'custom';
-  els.tabBtnDomain.classList.toggle('active', !isCustom);
-  els.tabBtnDomain.setAttribute('aria-selected', String(!isCustom));
-  els.tabBtnDomain.tabIndex = isCustom ? -1 : 0;
+
+  if (els.tabBtnGeneral) {
+    els.tabBtnGeneral.classList.toggle('active', isGeneral);
+    els.tabBtnGeneral.setAttribute('aria-selected', String(isGeneral));
+    els.tabBtnGeneral.tabIndex = isGeneral ? 0 : -1;
+  }
+  els.tabBtnDomain.classList.toggle('active', isDomain);
+  els.tabBtnDomain.setAttribute('aria-selected', String(isDomain));
+  els.tabBtnDomain.tabIndex = isDomain ? 0 : -1;
   els.tabBtnCustom.classList.toggle('active', isCustom);
   els.tabBtnCustom.setAttribute('aria-selected', String(isCustom));
   els.tabBtnCustom.tabIndex = isCustom ? 0 : -1;
-  els.scopeTabDomain.hidden = isCustom;
+
+  if (els.scopeTabGeneral) els.scopeTabGeneral.hidden = !isGeneral;
+  els.scopeTabDomain.hidden = !isDomain;
   els.scopeTabCustom.hidden = !isCustom;
+  syncGeneralModeButton();
   if (persist) savePrefs();
   renderDomainSummary();
   renderActiveFilters();
@@ -1370,6 +1400,8 @@ function getOptions() {
   };
   if (state.scopeMode === 'custom' && activeCustomIds.length > 0) {
     opts.serverIds = activeCustomIds;
+  } else if (state.scopeMode === 'general') {
+    opts.generalMode = true;
   } else if (state.scopeMode === 'domain' && state.specialization) {
     opts.specialization = state.specialization;
   }
@@ -1380,6 +1412,7 @@ function renderActiveFilters() {
   const caps = getActiveFilterCapabilities();
   const opts = getOptions();
   const chips = [];
+  syncGeneralModeButton();
 
   if (state.scopeMode === 'custom' && state.customServerIds.length > 0) {
     const availCustomCount = state.serverMap.size
@@ -1396,21 +1429,17 @@ function renderActiveFilters() {
       clear: () => {
         state.customServerIds = [];
         state.activeCustomStackName = '';
-        switchScopeTab('domain');
+        switchScopeTab('general');
         renderCustomServersList();
       },
     });
-  } else if (state.scopeMode === 'domain' && state.specialization && state.specialization !== DEFAULT_SPECIALIZATION) {
+  } else if (state.scopeMode === 'domain' && state.specialization) {
     const spec = state.specializations.find((s) => s.id === state.specialization);
     if (spec) {
       chips.push({
         label: `المحور: ${spec.nameAr}`,
         clear: () => {
-          state.specialization = DEFAULT_SPECIALIZATION;
-          state.explicitShamelaDefault = false;
-          els.specializationSelect.value = DEFAULT_SPECIALIZATION;
-          savePrefs();
-          renderDomainSummary();
+          switchScopeTab('general');
         },
       });
     }
@@ -1528,11 +1557,20 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   const filteredNoiseCount = typeof meta.filteredNoiseCount === 'number' && Number.isFinite(meta.filteredNoiseCount)
     ? Math.max(0, meta.filteredNoiseCount)
     : 0;
+  const dedupedMergedCount = typeof meta.dedupedMergedCount === 'number' && Number.isFinite(meta.dedupedMergedCount)
+    ? Math.max(0, meta.dedupedMergedCount)
+    : 0;
+  const isGeneralMode = Boolean(meta.generalMode);
+  const generalDomains = Array.isArray(meta.generalDomains) ? meta.generalDomains.filter(Boolean) : [];
   const okAll = toolTrail.every((t) => t.ok !== false);
 
-  const labelRoot = Array.isArray(activeServers) && activeServers.length > 1
-    ? `بحث في ${toArabicDigits(activeServers.length)} مصادر`
-    : (activeServers?.[0]?.nameAr ? `بحث في ${activeServers[0].nameAr}` : 'بحث في المصادر النشطة');
+  const labelRoot = isGeneralMode
+    ? (Array.isArray(activeServers) && activeServers.length > 0
+      ? `بحث عام ذكي (${toArabicDigits(activeServers.length)} مصادر)`
+      : 'بحث عام ذكي')
+    : (Array.isArray(activeServers) && activeServers.length > 1
+      ? `بحث في ${toArabicDigits(activeServers.length)} مصادر`
+      : (activeServers?.[0]?.nameAr ? `بحث في ${activeServers[0].nameAr}` : 'بحث في المصادر النشطة'));
   const parts = [labelRoot];
   if (totalLatencyMs) parts.push(formatLatency(totalLatencyMs));
   if (retrievedCount > 0) parts.push(`${toArabicDigits(retrievedCount)} مصدرًا مسترجعًا`);
@@ -1561,6 +1599,21 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
   details.className = 'tool-details';
   details.hidden = true;
 
+  if (isGeneralMode) {
+    const routeDiv = document.createElement('div');
+    routeDiv.className = 'tool-step';
+    const pickedNames = Array.isArray(activeServers) ? activeServers.map((s) => s.nameAr || s.id).filter(Boolean).join(' · ') : '';
+    const domainMeta = generalDomains.length ? `المجالات المرصودة: ${generalDomains.join('، ')}` : 'تغطية عامة شاملة';
+    routeDiv.innerHTML = `
+      <div class="tool-step-head">
+        <strong>التوجيه التلقائي للبحث العام</strong>
+        <span class="tool-step-meta">${escapeHtml(domainMeta)}</span>
+      </div>
+      ${pickedNames ? `<div class="tool-step-meta">${escapeHtml(pickedNames)}</div>` : ''}
+    `;
+    details.appendChild(routeDiv);
+  }
+
   if (plan) {
     const planDiv = document.createElement('div');
     planDiv.className = 'tool-step';
@@ -1588,6 +1641,13 @@ function createToolDisclosure(toolTrail = [], totalLatencyMs = 0, verification =
       ${t.error ? `<div class="tool-error-line">${escapeHtml(t.error)}</div>` : ''}
     `;
     details.appendChild(step);
+  }
+
+  if (dedupedMergedCount > 0) {
+    const dedupeDiv = document.createElement('div');
+    dedupeDiv.className = 'tool-step tool-noise-note';
+    dedupeDiv.textContent = `دُمجت ${toArabicDigits(dedupedMergedCount)} نسخ مكررة لنفس المصدر عبر الخوادم`;
+    details.appendChild(dedupeDiv);
   }
 
   if (filteredNoiseCount > 0) {
@@ -1630,6 +1690,296 @@ function getSourceTierLabel(tier) {
   if (tier === 'encyclopedic') return 'موسوعي';
   if (tier === 'unvetted_upload') return 'غير محكّم';
   return '';
+}
+
+function getEvidenceLevelLabel(level) {
+  if (level === 'systematic_review') return 'مراجعة منهجية';
+  if (level === 'guideline') return 'إرشاد سريري';
+  if (level === 'rct') return 'تجربة عشوائية';
+  if (level === 'observational') return 'دراسة رصدية';
+  if (level === 'preprint') return 'مسودة أولية';
+  if (level === 'journal_article') return 'مقال محكّم';
+  if (level === 'editorial') return 'افتتاحية';
+  return '';
+}
+
+const EVIDENCE_DEPTH_ORDER = {
+  full_text: 4,
+  structured_record: 3,
+  abstract_only: 2,
+  metadata_only: 1,
+};
+
+const EVIDENCE_TIER_ORDER = {
+  primary_heritage: 6,
+  official_regulatory: 5,
+  peer_reviewed: 5,
+  academic_repository: 4,
+  thesis: 3,
+  preprint: 3,
+  archival: 3,
+  encyclopedic: 2,
+  conference_abstract: 1,
+  unvetted_upload: 1,
+};
+
+function parseYearNumber(rawYear) {
+  const m = String(rawYear || '').match(/\b(1[5-9]\d{2}|20\d{2}|2100)\b/);
+  return m ? Number.parseInt(m[1], 10) : 0;
+}
+
+function downloadTextFile(filename, content, mimeType) {
+  if (!content) return false;
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
+function printTurnReport(agentEl) {
+  if (!agentEl) {
+    window.print();
+    return;
+  }
+  const userEl = agentEl.previousElementSibling?.classList.contains('turn-user')
+    ? agentEl.previousElementSibling
+    : null;
+  document.querySelectorAll('.print-target').forEach((el) => el.classList.remove('print-target'));
+  if (userEl) userEl.classList.add('print-target');
+  agentEl.classList.add('print-target');
+  document.body.classList.add('print-single-turn');
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    document.body.classList.remove('print-single-turn');
+    if (userEl) userEl.classList.remove('print-target');
+    agentEl.classList.remove('print-target');
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup, { once: true });
+  try {
+    window.print();
+  } finally {
+    setTimeout(cleanup, 1200);
+  }
+}
+
+function openEvidenceItemInReader(ev, turn) {
+  const isShamela = !ev.serverId || ev.serverId === 'shamela';
+  if (isShamela) {
+    const citeLabel = ev.citation?.label || `المصدر (${ev.book_id}:${ev.page_id})`;
+    openReader({
+      book_id: ev.book_id,
+      page_id: ev.page_id,
+      title: ev.title || citeLabel,
+      author: ev.author || '',
+      citation: ev.citation,
+      initialTab: 'body',
+    });
+    return;
+  }
+  openAcademicReader(ev, turn?.specialization?.id || state.specialization || '', turn?.question || '');
+}
+
+function createEvidenceMatrix(sources, turn) {
+  const wrap = document.createElement('div');
+  wrap.className = 'md-table-wrap evidence-matrix-wrap';
+
+  const sortState = { col: 'default', dir: 'desc' };
+
+  const renderTable = () => {
+    const rows = sources.map((ev, origIdx) => ({ ev, origIdx }));
+    if (sortState.col !== 'default') {
+      const sign = sortState.dir === 'asc' ? 1 : -1;
+      rows.sort((a, b) => {
+        let va = 0;
+        let vb = 0;
+        if (sortState.col === 'year') {
+          va = parseYearNumber(a.ev.year);
+          vb = parseYearNumber(b.ev.year);
+        } else if (sortState.col === 'tier') {
+          va = EVIDENCE_TIER_ORDER[a.ev.sourceTier] || (a.ev.serverId === 'shamela' ? 6 : 0);
+          vb = EVIDENCE_TIER_ORDER[b.ev.sourceTier] || (b.ev.serverId === 'shamela' ? 6 : 0);
+        } else if (sortState.col === 'depth') {
+          va = (EVIDENCE_DEPTH_ORDER[a.ev.contentDepth] || 0) * 100000 + (Number(a.ev.identifiers?.citedByCount) || 0);
+          vb = (EVIDENCE_DEPTH_ORDER[b.ev.contentDepth] || 0) * 100000 + (Number(b.ev.identifiers?.citedByCount) || 0);
+        }
+        return ((va - vb) * sign) || (a.origIdx - b.origIdx);
+      });
+    }
+
+    const table = document.createElement('table');
+    table.className = 'md-table evidence-matrix';
+
+    const sortHint = (col) => {
+      if (sortState.col !== col) return '';
+      return sortState.dir === 'desc' ? 'تنازلي' : 'تصاعدي';
+    };
+    const ariaSort = (col) => {
+      if (sortState.col !== col) return 'none';
+      return sortState.dir === 'desc' ? 'descending' : 'ascending';
+    };
+
+    const thead = document.createElement('thead');
+    thead.innerHTML = `
+      <tr>
+        <th scope="col">المصدر والمؤلف</th>
+        <th scope="col" aria-sort="${ariaSort('year')}">
+          <button type="button" class="matrix-sort-btn${sortState.col === 'year' ? ' active' : ''}" data-sort-col="year">
+            السنة${sortHint('year') ? `<span class="matrix-sort-state">(${sortHint('year')})</span>` : ''}
+          </button>
+        </th>
+        <th scope="col">القاعدة</th>
+        <th scope="col" aria-sort="${ariaSort('tier')}">
+          <button type="button" class="matrix-sort-btn${sortState.col === 'tier' ? ' active' : ''}" data-sort-col="tier">
+            التصنيف العلمي${sortHint('tier') ? `<span class="matrix-sort-state">(${sortHint('tier')})</span>` : ''}
+          </button>
+        </th>
+        <th scope="col" aria-sort="${ariaSort('depth')}">
+          <button type="button" class="matrix-sort-btn${sortState.col === 'depth' ? ' active' : ''}" data-sort-col="depth">
+            عمق القراءة${sortHint('depth') ? `<span class="matrix-sort-state">(${sortHint('depth')})</span>` : ''}
+          </button>
+        </th>
+      </tr>
+    `;
+
+    thead.querySelectorAll('.matrix-sort-btn').forEach((sortBtn) => {
+      sortBtn.addEventListener('click', () => {
+        const col = sortBtn.dataset.sortCol;
+        if (sortState.col === col) {
+          sortState.dir = sortState.dir === 'desc' ? 'asc' : 'desc';
+        } else {
+          sortState.col = col;
+          sortState.dir = 'desc';
+        }
+        renderTable();
+      });
+    });
+
+    const tbody = document.createElement('tbody');
+    for (const { ev } of rows) {
+      const tr = document.createElement('tr');
+      const isForeign = Boolean(ev.lang && ev.lang !== 'ar');
+      const rawTitle = ev.originalTitle || ev.title || ev.citation?.label || 'مصدر أكاديمي';
+      const yearNum = parseYearNumber(ev.year);
+      const serverName = ev.serverNameAr || ev.serverId || 'المكتبة الشاملة';
+      const alsoCount = Array.isArray(ev.alsoFoundIn) ? ev.alsoFoundIn.length : 0;
+      const tierText = getSourceTierLabel(ev.sourceTier) || (ev.serverId === 'shamela' ? 'تراث أصيل' : '—');
+      const evLevelText = getEvidenceLevelLabel(ev.identifiers?.evidenceLevel);
+      const showSubLevel = Boolean(evLevelText && evLevelText !== tierText);
+      const depthText = getContentDepthLabel(ev.contentDepth) || '—';
+      const citedCount = Number(ev.identifiers?.citedByCount) || 0;
+      const canOpen = ev.serverId === 'shamela' || !ev.serverId || ev.canOpenFull !== false;
+
+      const tdTitle = document.createElement('td');
+      if (canOpen) {
+        const titleBtn = document.createElement('button');
+        titleBtn.type = 'button';
+        titleBtn.className = `matrix-title-btn${isForeign ? ' ltr-prose' : ''}`;
+        titleBtn.textContent = rawTitle;
+        titleBtn.addEventListener('click', () => openEvidenceItemInReader(ev, turn));
+        tdTitle.appendChild(titleBtn);
+      } else {
+        const titleSpan = document.createElement('span');
+        titleSpan.className = isForeign ? 'ltr-prose' : '';
+        titleSpan.textContent = rawTitle;
+        tdTitle.appendChild(titleSpan);
+      }
+      const authorLine = [ev.author, ev.venue].filter(Boolean).join(' · ');
+      if (authorLine) {
+        const sub = document.createElement('span');
+        sub.className = `matrix-subline${isForeign ? ' ltr-prose' : ''}`;
+        sub.textContent = authorLine;
+        tdTitle.appendChild(sub);
+      }
+
+      const tdYear = document.createElement('td');
+      tdYear.className = 'matrix-cell-nowrap';
+      tdYear.textContent = yearNum ? toArabicDigits(yearNum) : '—';
+
+      const tdServer = document.createElement('td');
+      tdServer.textContent = serverName;
+      if (alsoCount > 0) {
+        const sub = document.createElement('span');
+        sub.className = 'matrix-subline';
+        sub.textContent = `+${toArabicDigits(alsoCount)} قواعد مدمجة`;
+        tdServer.appendChild(sub);
+      }
+
+      const tdTier = document.createElement('td');
+      tdTier.textContent = tierText;
+      if (showSubLevel) {
+        const sub = document.createElement('span');
+        sub.className = 'matrix-subline';
+        sub.textContent = evLevelText;
+        tdTier.appendChild(sub);
+      }
+
+      const tdDepth = document.createElement('td');
+      tdDepth.className = 'matrix-cell-nowrap';
+      tdDepth.textContent = depthText;
+      if (citedCount > 0) {
+        const sub = document.createElement('span');
+        sub.className = 'matrix-subline';
+        sub.textContent = `${toArabicDigits(citedCount)} إحالة`;
+        tdDepth.appendChild(sub);
+      }
+
+      tr.append(tdTitle, tdYear, tdServer, tdTier, tdDepth);
+      tbody.appendChild(tr);
+    }
+
+    table.append(thead, tbody);
+    wrap.innerHTML = '';
+    wrap.appendChild(table);
+  };
+
+  renderTable();
+  return wrap;
+}
+
+function createTurnExportMenu(sources, agentEl) {
+  const details = document.createElement('details');
+  details.className = 'export-menu';
+  details.innerHTML = `
+    <summary class="pill-btn subtle export-menu-summary">تصدير</summary>
+    <div class="export-menu-list" role="menu" aria-label="خيارات تصدير المراجع والتقرير">
+      <button type="button" class="export-menu-item btn-export-bib" role="menuitem">BibTeX (.bib)</button>
+      <button type="button" class="export-menu-item btn-export-ris" role="menuitem">RIS (.ris)</button>
+      <button type="button" class="export-menu-item btn-print-turn" role="menuitem">طباعة التقرير</button>
+    </div>
+  `;
+
+  details.querySelector('.btn-export-bib').addEventListener('click', () => {
+    details.open = false;
+    const bib = formatEvidenceAsBibTeX(sources);
+    if (downloadTextFile(buildExportFilename('bib'), bib, 'application/x-bibtex;charset=utf-8')) {
+      showToast('جُهّز ملف BibTeX للمراجع');
+    }
+  });
+
+  details.querySelector('.btn-export-ris').addEventListener('click', () => {
+    details.open = false;
+    const ris = formatEvidenceAsRis(sources);
+    if (downloadTextFile(buildExportFilename('ris'), ris, 'application/x-research-info-systems;charset=utf-8')) {
+      showToast('جُهّز ملف RIS للمراجع');
+    }
+  });
+
+  details.querySelector('.btn-print-turn').addEventListener('click', () => {
+    details.open = false;
+    printTurnReport(agentEl);
+  });
+
+  return details;
 }
 
 function createEvidenceCard(ev, idx, keywords = [], turn = null) {
@@ -1686,7 +2036,15 @@ function createEvidenceCard(ev, idx, keywords = [], turn = null) {
   const showingTranslated = Boolean(ev._showingTranslated && ev._translatedText);
   const displayTitle = showingTranslated && ev._translatedTitle ? ev._translatedTitle : origTitle;
   const displayText = showingTranslated ? ev._translatedText : (origText.length > 680 ? `${origText.slice(0, 680)}…` : origText);
-  const metaParts = [ev.author, ev.venue, ev.year].filter(Boolean);
+  const alsoNames = Array.isArray(ev.alsoFoundIn)
+    ? ev.alsoFoundIn.map((x) => x.serverNameAr || x.serverId).filter(Boolean)
+    : [];
+  const metaParts = [
+    ev.author,
+    ev.venue,
+    ev.year,
+    alsoNames.length ? `مفهرس أيضًا في: ${alsoNames.join('، ')}` : '',
+  ].filter(Boolean);
   const citeLabel = ev.citation?.label || origTitle;
 
   const isLocalOcrApplied = Boolean(ev.fullTextSource === 'ia_local_ocr' || ev.metadata?.localOcrApplied);
@@ -1864,6 +2222,9 @@ function renderTurnElement(turn) {
         fullTextOpenedCount: turn.fullTextOpenedCount,
         evidenceSourcesCount: Array.isArray(turn.evidenceSources) ? turn.evidenceSources.length : undefined,
         filteredNoiseCount: turn.filteredNoiseCount,
+        dedupedMergedCount: turn.dedupedMergedCount,
+        generalMode: turn.generalMode,
+        generalDomains: turn.generalDomains,
         recencyMeta: turn.recencyMeta,
       }
     ));
@@ -2021,13 +2382,87 @@ function renderTurnElement(turn) {
     const primaryLabel = citedSources.length > 0
       ? 'المصادر المستشهَد بها فعليًا'
       : 'أبرز المصادر المسترجعة';
-    grp.innerHTML = `
-      <div class="group-heading">
-        <span>${primaryLabel}</span>
-        <span class="group-count">${toArabicDigits(primarySources.length)} مواضع</span>
-      </div>
+
+    const heading = document.createElement('div');
+    heading.className = 'group-heading';
+
+    const headingMain = document.createElement('div');
+    headingMain.className = 'group-heading-main';
+    headingMain.innerHTML = `
+      <span>${primaryLabel}</span>
+      <span class="group-count">${toArabicDigits(primarySources.length)} مواضع</span>
     `;
-    primarySources.forEach((ev, i) => grp.appendChild(createEvidenceCard(ev, i, keywords, turn)));
+
+    const toolsBar = document.createElement('div');
+    toolsBar.className = 'evidence-head-tools';
+
+    const viewBody = document.createElement('div');
+    viewBody.className = 'evidence-view-body';
+    const initialView = primarySources.length >= 2 && turn._evidenceView === 'matrix' ? 'matrix' : 'cards';
+
+    const renderPrimaryView = (mode) => {
+      turn._evidenceView = mode;
+      viewBody.innerHTML = '';
+      if (mode === 'matrix' && primarySources.length >= 2) {
+        viewBody.appendChild(createEvidenceMatrix(primarySources, turn));
+      } else {
+        primarySources.forEach((ev, i) => viewBody.appendChild(createEvidenceCard(ev, i, keywords, turn)));
+      }
+    };
+
+    if (primarySources.length >= 2) {
+      const toggleGroup = document.createElement('div');
+      toggleGroup.className = 'view-toggle-group';
+      toggleGroup.setAttribute('role', 'tablist');
+      toggleGroup.setAttribute('aria-label', 'طريقة عرض المصادر');
+
+      const btnCards = document.createElement('button');
+      btnCards.type = 'button';
+      btnCards.className = `view-toggle-btn${initialView === 'cards' ? ' active' : ''}`;
+      btnCards.setAttribute('role', 'tab');
+      btnCards.setAttribute('aria-selected', String(initialView === 'cards'));
+      btnCards.tabIndex = initialView === 'cards' ? 0 : -1;
+      btnCards.textContent = 'بطاقات';
+
+      const btnMatrix = document.createElement('button');
+      btnMatrix.type = 'button';
+      btnMatrix.className = `view-toggle-btn${initialView === 'matrix' ? ' active' : ''}`;
+      btnMatrix.setAttribute('role', 'tab');
+      btnMatrix.setAttribute('aria-selected', String(initialView === 'matrix'));
+      btnMatrix.tabIndex = initialView === 'matrix' ? 0 : -1;
+      btnMatrix.textContent = 'جدول مقارنة';
+
+      const setView = (nextView, focusBtn = false) => {
+        const isMatrix = nextView === 'matrix';
+        btnCards.classList.toggle('active', !isMatrix);
+        btnCards.setAttribute('aria-selected', String(!isMatrix));
+        btnCards.tabIndex = isMatrix ? -1 : 0;
+        btnMatrix.classList.toggle('active', isMatrix);
+        btnMatrix.setAttribute('aria-selected', String(isMatrix));
+        btnMatrix.tabIndex = isMatrix ? 0 : -1;
+        if (focusBtn) (isMatrix ? btnMatrix : btnCards).focus();
+        renderPrimaryView(nextView);
+      };
+
+      btnCards.addEventListener('click', () => setView('cards'));
+      btnMatrix.addEventListener('click', () => setView('matrix'));
+      toggleGroup.addEventListener('keydown', (e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+        e.preventDefault();
+        const isCurrentlyMatrix = btnMatrix.classList.contains('active');
+        if (e.key === 'Home') setView('cards', true);
+        else if (e.key === 'End') setView('matrix', true);
+        else setView(isCurrentlyMatrix ? 'cards' : 'matrix', true);
+      });
+
+      toggleGroup.append(btnCards, btnMatrix);
+      toolsBar.appendChild(toggleGroup);
+    }
+
+    toolsBar.appendChild(createTurnExportMenu(primarySources, aDiv));
+    heading.append(headingMain, toolsBar);
+    grp.append(heading, viewBody);
+    renderPrimaryView(initialView);
     aDiv.appendChild(grp);
 
     if (secondarySources.length > 0) {
@@ -3376,7 +3811,7 @@ async function initBootData() {
       prefsMigrated = true;
     }
     if (state.scopeMode === 'custom' && !state.customServerIds.length) {
-      state.scopeMode = 'domain';
+      state.scopeMode = 'general';
       prefsMigrated = true;
     }
   }
@@ -3517,26 +3952,39 @@ function wireEvents() {
   });
 
   // Scope panel & tabs
+  const openScopePanel = (triggerEl = els.btnScope) => {
+    focusReturnMap.scopePanel = triggerEl;
+    els.scopePanel.hidden = false;
+    els.btnScope.setAttribute('aria-expanded', 'true');
+    updateScopePanelMaxHeight();
+    const focusables = getFocusableElements(els.scopePanel);
+    if (focusables[0]) focusables[0].focus();
+  };
   const closeScopePanel = () => {
     els.scopePanel.hidden = true;
     els.btnScope.setAttribute('aria-expanded', 'false');
     renderActiveFilters();
     restoreFocusFor('scopePanel', els.btnScope);
   };
+  els.btnGeneralMode?.addEventListener('click', () => {
+    if (state.scopeMode !== 'general') {
+      switchScopeTab('general');
+      if (!els.scopePanel.hidden) closeScopePanel();
+      showToast('فُعّل وضع البحث العام الذكي');
+    } else {
+      switchScopeTab('domain');
+      openScopePanel(els.btnGeneralMode);
+    }
+  });
   els.btnScope.addEventListener('click', () => {
-    const open = els.scopePanel.hidden;
-    if (open) {
-      focusReturnMap.scopePanel = els.btnScope;
-      els.scopePanel.hidden = false;
-      els.btnScope.setAttribute('aria-expanded', 'true');
-      updateScopePanelMaxHeight();
-      const focusables = getFocusableElements(els.scopePanel);
-      if (focusables[0]) focusables[0].focus();
+    if (els.scopePanel.hidden) {
+      openScopePanel(els.btnScope);
     } else {
       closeScopePanel();
     }
   });
   els.btnCloseScope.addEventListener('click', closeScopePanel);
+  els.tabBtnGeneral?.addEventListener('click', () => switchScopeTab('general'));
   els.tabBtnDomain.addEventListener('click', () => switchScopeTab('domain'));
   els.tabBtnCustom.addEventListener('click', () => switchScopeTab('custom'));
 
@@ -3570,6 +4018,10 @@ function wireEvents() {
   els.specializationSelect.addEventListener('change', () => {
     state.specialization = els.specializationSelect.value;
     state.explicitShamelaDefault = state.specialization === '';
+    if (state.scopeMode !== 'domain') {
+      switchScopeTab('domain');
+      return;
+    }
     savePrefs();
     renderActiveFilters();
   });
@@ -3621,7 +4073,7 @@ function wireEvents() {
     els.bookInput.value = '';
     els.customStackHint.hidden = true;
     savePrefs();
-    switchScopeTab('domain');
+    switchScopeTab('general');
     setField('body');
     renderCustomServersList();
     renderActiveFilters();
@@ -3709,12 +4161,24 @@ function wireEvents() {
       return;
     }
     if (e.key === 'Escape') {
+      const openExportMenus = [...document.querySelectorAll('.export-menu[open]')];
+      if (openExportMenus.length) {
+        openExportMenus.forEach((m) => { m.open = false; });
+        openExportMenus[0].querySelector('summary')?.focus();
+        return;
+      }
       if (!els.llmModal.hidden) closeLlmModal();
       else if (els.aboutModal && !els.aboutModal.hidden) closeAboutModal();
       else if (!els.scopePanel.hidden) closeScopePanel();
       else if (!els.readerDrawer.hidden) closeReaderDrawer();
       else if (!els.historyDrawer.hidden) setHistoryOpen(false);
     }
+  });
+
+  document.addEventListener('click', (e) => {
+    document.querySelectorAll('.export-menu[open]').forEach((menu) => {
+      if (!menu.contains(e.target)) menu.open = false;
+    });
   });
 }
 

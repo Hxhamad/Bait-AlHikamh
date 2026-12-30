@@ -386,6 +386,7 @@ function sanitizeOptions(options) {
     author_query: typeof options.author_query === 'string' ? options.author_query.trim().slice(0, 200) : '',
     book_query: typeof options.book_query === 'string' ? options.book_query.trim().slice(0, 200) : '',
     specialization: typeof options.specialization === 'string' ? options.specialization.trim().slice(0, 64) : '',
+    generalMode: options.generalMode === true,
     serverIds: Array.isArray(options.serverIds)
       ? options.serverIds
         .filter((id) => typeof id === 'string')
@@ -670,9 +671,14 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 429, { error: 'تمهل قليلًا لحماية حصة الذكاء الاصطناعي، ثم أعد المحاولة.' });
       }
 
-      // Validate specialization / custom server stack BEFORE consuming daily budget
+      // Validate specialization / custom server stack / general mode BEFORE consuming daily budget
       try {
-        resolveActiveServers({ specialization: safeOptions.specialization, serverIds: safeOptions.serverIds });
+        resolveActiveServers({
+          specialization: safeOptions.specialization,
+          serverIds: safeOptions.serverIds,
+          generalMode: safeOptions.generalMode,
+          question,
+        });
       } catch (err) {
         return sendJson(res, err.status || 400, { error: err.code || 'INVALID_SERVERS', message: err.message });
       }

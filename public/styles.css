@@ -273,6 +273,20 @@ code {
   }
 }
 
+.pill-btn.active {
+  background-color: var(--orn-tint);
+  border-color: var(--orn1);
+  color: var(--orn1);
+  font-weight: 700;
+}
+
+.general-mode-lead {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--ink);
+}
+
 .btn-primary,
 .btn-accent,
 .pill-btn.primary,
@@ -1078,6 +1092,8 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 1.05rem;
   font-weight: 700;
   color: var(--orn1);
@@ -2357,5 +2373,288 @@ code {
   .topbar-cta {
     padding: 2px 5px;
     font-size: 0.72rem;
+  }
+}
+
+/* ============================================================
+   Evidence Synthesis Matrix, View Switcher & Reference Export
+   ============================================================ */
+.group-heading-main {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.evidence-head-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.view-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--orn-rule);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.view-toggle-btn {
+  border: 0;
+  background-color: transparent;
+  color: var(--ink-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 2px 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms var(--ease-calm), color 140ms var(--ease-calm);
+}
+
+.view-toggle-btn + .view-toggle-btn {
+  border-inline-start: 1px solid var(--orn-rule);
+}
+
+.view-toggle-btn.active {
+  background-color: var(--orn1);
+  color: var(--paper);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .view-toggle-btn:not(.active):hover {
+    background-color: var(--orn-tint);
+    color: var(--ink);
+  }
+}
+
+.export-menu {
+  position: relative;
+}
+
+.export-menu-summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.export-menu-summary::-webkit-details-marker {
+  display: none;
+}
+
+.export-menu-list {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  z-index: 16;
+  min-width: 158px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--orn1);
+  border-radius: var(--radius-sm);
+  background-color: var(--paper-elev);
+  background-image: var(--paper-texture);
+  padding: 4px 0;
+}
+
+.export-menu-item {
+  border: 0;
+  background-color: transparent;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: start;
+  padding: 6px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .export-menu-item:hover {
+    background-color: var(--orn1);
+    color: var(--paper);
+  }
+}
+
+.evidence-view-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.evidence-matrix-wrap {
+  margin: 2px 0 0;
+}
+
+.evidence-matrix th,
+.evidence-matrix td {
+  padding: 9px 10px;
+}
+
+.matrix-sort-btn {
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  background-color: transparent;
+  color: var(--orn1);
+  font-weight: 700;
+  font-size: inherit;
+  padding: 0 2px;
+  cursor: pointer;
+  text-align: start;
+  touch-action: manipulation;
+}
+
+.matrix-sort-btn.active {
+  border-bottom-style: solid;
+  border-bottom-color: var(--orn1);
+}
+
+.matrix-sort-state {
+  font-size: 0.8em;
+  font-weight: 500;
+  color: var(--ink-muted);
+  margin-inline-start: 4px;
+}
+
+.matrix-title-btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  background-color: transparent;
+  padding: 0;
+  color: var(--orn2);
+  font-weight: 700;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .matrix-title-btn:hover {
+    color: var(--orn1);
+    text-decoration: underline;
+  }
+}
+
+.matrix-subline {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+  margin-top: 2px;
+}
+
+.matrix-cell-nowrap {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .agent-prose a.cite-link {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .scope-tabs {
+    gap: 8px;
+    margin-bottom: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .scope-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 0.86rem;
+    padding: 5px 2px 7px;
+  }
+}
+
+/* ============================================================
+   Clean Scholarly Print Layout (Strict 12-Hex Parchment Tokens)
+   ============================================================ */
+@media print {
+  :root,
+  html[data-theme='dark'] {
+    color-scheme: light;
+    --paper: #F7F2E4;
+    --paper-elev: #EFE8D5;
+    --ink: #18171C;
+    --ink-muted: #494754;
+    --orn1: #875F16;
+    --orn2: #1F3D73;
+    --paper-texture: none;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background-color: #F7F2E4;
+    background-image: none;
+    color: #18171C;
+  }
+
+  .app-shell,
+  .workspace,
+  .chat-stage,
+  .stream-scroll {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    display: block;
+    padding: 0;
+    margin: 0;
+    background-color: #F7F2E4;
+    background-image: none;
+  }
+
+  .skip-link,
+  .topbar,
+  .composer-dock,
+  .history-drawer,
+  .reader-drawer,
+  .site-footer,
+  .tool-disclosure,
+  .answer-toolbar,
+  .evidence-head-tools,
+  .ev-actions,
+  .orn-emblem-wrap,
+  .orn-divider,
+  .toast,
+  .modal-backdrop,
+  .quiet-loading {
+    display: none !important;
+  }
+
+  body.print-single-turn .messages-stream > :not(.print-target) {
+    display: none !important;
+  }
+
+  .messages-stream {
+    max-width: none;
+    gap: 14px;
+  }
+
+  .evidence-card,
+  .md-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .agent-prose a.cite-link {
+    color: #1F3D73;
+    border-color: #875F16;
+  }
+
+  .ev-depth-badge.full,
+  .ev-index {
+    background-color: #EFE8D5;
+    color: #18171C;
+    border: 1px solid #875F16;
   }
 }

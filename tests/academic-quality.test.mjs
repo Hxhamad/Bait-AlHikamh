@@ -471,22 +471,28 @@ test('criterion 6: translation prompt, hub-medicine-health guidance, and citatio
   }
 });
 
-test('criterion 7: public/ asset versions bumped to ?v=20270124 and Illuminated Shamsa / strict CSP / no-glyph invariants hold', async () => {
-  const [html, css, js, serverSrc] = await Promise.all([
+test('criterion 7: public/ asset versions bumped to ?v=20270128 and Illuminated Shamsa / strict CSP / no-glyph invariants hold', async () => {
+  const [html, css, js, exportJs, serverSrc] = await Promise.all([
     readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
     readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/export-utils.js', import.meta.url), 'utf8'),
     readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
   ]);
 
-  assert.equal((html.match(/\?v=20270124/g) || []).length, 2, 'public/index.html must contain both ?v=20270124 asset links');
-  assert.doesNotMatch(html, /\?v=20270123/);
-  assert.match(html, /\/styles\.css\?v=20270124/);
-  assert.match(html, /\/app\.js\?v=20270124/);
+  assert.equal((html.match(/\?v=20270128/g) || []).length, 2, 'public/index.html must contain both ?v=20270128 asset links');
+  assert.doesNotMatch(html, /\?v=20270125/);
+  assert.match(html, /\/styles\.css\?v=20270128/);
+  assert.match(html, /\/app\.js\?v=20270128/);
+  assert.match(js, /\.\/export-utils\.js\?v=20270128/);
+  assert.match(html, /id="btnGeneralMode"/);
+  assert.match(html, /id="tabBtnGeneral"/);
+  assert.match(html, /id="scopeTabGeneral"/);
   assert.doesNotMatch(html, /btnCopyCite|نسخ العزو|reader-copy-group/);
   assert.doesNotMatch(js, /btnCopyCite|btn-copy-cite|نسخ العزو/);
+  assert.doesNotMatch(exportJs, /btnCopyCite|btn-copy-cite|نسخ العزو/);
 
-  for (const [name, content] of [['index.html', html], ['styles.css', css], ['app.js', js]]) {
+  for (const [name, content] of [['index.html', html], ['styles.css', css], ['app.js', js], ['export-utils.js', exportJs]]) {
     assert.doesNotMatch(content, /[✓●▾↗]/, `${name} must contain zero forbidden glyphs`);
     assert.doesNotMatch(content, /<img\b/i, `${name} must contain zero <img>`);
     assert.doesNotMatch(content, /\bstyle\s*=/i, `${name} must contain zero inline style=`);
@@ -494,6 +500,7 @@ test('criterion 7: public/ asset versions bumped to ?v=20270124 and Illuminated 
   }
   assert.doesNotMatch(css, /<svg\b/i, 'styles.css must contain zero <svg>');
   assert.doesNotMatch(js, /<svg\b/i, 'app.js must contain zero <svg>');
+  assert.doesNotMatch(exportJs, /<svg\b/i, 'export-utils.js must contain zero <svg>');
   const htmlSvgs = html.match(/<svg\b[^>]*>/gi) || [];
   assert.equal(htmlSvgs.length, 2, 'index.html must contain only the 2 decorative Shamsa SVGs');
   assert.doesNotMatch(serverSrc, /unsafe-inline/i, 'server.mjs CSP must contain zero unsafe-inline');

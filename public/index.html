@@ -15,7 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20270124" />
+    <link rel="stylesheet" href="/styles.css?v=20270128" />
   </head>
   <body>
     <a class="skip-link" href="#promptInput">انتقل إلى حقل البحث</a>
@@ -223,6 +223,16 @@
                   <div class="composer-controls">
                     <button
                       type="button"
+                      class="pill-btn active"
+                      id="btnGeneralMode"
+                      aria-pressed="true"
+                      title="بحث عام ذكي يختار المصادر الملائمة لسؤالك تلقائيًا من جميع القواعد المفتوحة"
+                    >
+                      <span>بحث عام</span>
+                    </button>
+
+                    <button
+                      type="button"
                       class="pill-btn"
                       id="btnScope"
                       aria-expanded="false"
@@ -258,7 +268,10 @@
               <!-- Collapsible Scope & Multi-Source Stack Panel -->
               <div class="scope-panel" id="scopePanel" hidden>
                 <div class="scope-tabs" role="tablist" aria-label="وضع اختيار المصادر">
-                  <button type="button" role="tab" class="scope-tab active" id="tabBtnDomain" data-stab="domain" aria-selected="true" aria-controls="scopeTabDomain" tabindex="0">
+                  <button type="button" role="tab" class="scope-tab active" id="tabBtnGeneral" data-stab="general" aria-selected="true" aria-controls="scopeTabGeneral" tabindex="0">
+                    بحث عام
+                  </button>
+                  <button type="button" role="tab" class="scope-tab" id="tabBtnDomain" data-stab="domain" aria-selected="false" aria-controls="scopeTabDomain" tabindex="-1">
                     التخصص الأكاديمي
                   </button>
                   <button type="button" role="tab" class="scope-tab" id="tabBtnCustom" data-stab="custom" aria-selected="false" aria-controls="scopeTabCustom" tabindex="-1">
@@ -267,8 +280,25 @@
                 </div>
 
                 <div class="scope-body">
+                  <!-- Mode 0: Smart General Research Mode -->
+                  <div id="scopeTabGeneral" class="scope-pane" role="tabpanel" aria-labelledby="tabBtnGeneral" tabindex="0">
+                    <p class="general-mode-lead">
+                      <strong>بحث عام ذكي:</strong> يحلّل موضوع سؤالك تلقائيًا ويختار أنسب ٤–٥ مصادر مفتوحة وموثّقة من جميع القواعد والموسوعات.
+                    </p>
+                    <div class="domain-servers-list" id="generalCoreSummary">
+                      <span class="server-tag">ويكيبيديا</span>
+                      <span class="server-tag">OpenAIRE</span>
+                      <span class="server-tag">DOAJ</span>
+                      <span class="server-tag">أرشيف الإنترنت</span>
+                      <span class="server-tag">توجيه تلقائي للمصادر التخصصية</span>
+                    </div>
+                    <p class="domain-coverage-note">
+                      مناسب للأسئلة العامة ومتعددة المجالات دون الحاجة لاختيار تخصص محدد؛ ويمكنك التبديل في أي لحظة إلى أحد المحاور الأكاديمية العشرة أو بناء هيكل خوادم مخصّص.
+                    </p>
+                  </div>
+
                   <!-- Mode A: 10 ISCED-F Academic Hubs -->
-                  <div id="scopeTabDomain" class="scope-pane" role="tabpanel" aria-labelledby="tabBtnDomain" tabindex="0">
+                  <div id="scopeTabDomain" class="scope-pane" role="tabpanel" aria-labelledby="tabBtnDomain" tabindex="0" hidden>
                     <div class="scope-field">
                       <label for="specializationSelect">التخصص الأكاديمي (تصنيف اليونسكو ISCED-F)</label>
                       <select id="specializationSelect">
@@ -492,6 +522,6 @@
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
 
-    <script type="module" src="/app.js?v=20270124"></script>
+    <script type="module" src="/app.js?v=20270128"></script>
   </body>
 </html>
